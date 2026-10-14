@@ -45,6 +45,7 @@
     <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- IrisAppsFragment lists the launchable apps and their activities. -->
     <queries>
@@ -214,6 +215,22 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+
+        <!-- Smart Sidebar File Dock Service -->
+        <service
+            android:name=".dock.SmartDockService"
+            android:exported="false" />
+
+        <!-- FileProvider for Cross-App Drag-and-Drop and Sharing -->
+        <provider
+            android:name=".dock.DockFileProvider"
+            android:authorities="org.lineageos.device.DeviceSettings.dockprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/dock_file_paths" />
+        </provider>
 
     </application>
 </manifest>

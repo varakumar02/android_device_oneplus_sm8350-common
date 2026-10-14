@@ -33,4 +33,13 @@
         <item>aac</item>
         <item>sbc</item>
     </string-array>
+    <!-- Smart Sidebar File Dock Arrays -->
+    <string-array name="dock_handle_position_entries">
+        <item>Right edge</item>
+        <item>Left edge</item>
+    </string-array>
+    <string-array name="dock_handle_position_values">
+        <item>right</item>
+        <item>left</item>
+    </string-array>
 </resources>

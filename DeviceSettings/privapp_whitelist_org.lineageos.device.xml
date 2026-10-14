@@ -14,5 +14,6 @@
         <permission name="android.permission.MODIFY_AUDIO_SETTINGS" />
         <permission name="android.permission.READ_PHONE_STATE" />
         <permission name="android.permission.READ_PRECISE_PHONE_STATE" />
+        <permission name="android.permission.SYSTEM_ALERT_WINDOW" />
     </privapp-permissions>
 </permissions>

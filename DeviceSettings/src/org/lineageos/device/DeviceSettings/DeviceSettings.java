@@ -46,6 +46,7 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import android.util.ArrayMap;
 import java.util.List;
 import java.util.Map;
+import org.lineageos.device.DeviceSettings.dock.SmartDockService;
 import org.lineageos.internal.util.FileUtils;
 import org.lineageos.device.DeviceSettings.bluetooth.CodecLockService;
 import org.lineageos.device.DeviceSettings.iris.IrisMemcService;
@@ -74,6 +75,7 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
     private static final int CODEC_TYPE_APTX_ADAPTIVE = 7;
     private static final long APTX_MODE_HQ = 0x1000;
     private static final long APTX_MODE_LL = 0x2000;
+    private static final String KEY_DOCK_SIDEBAR_ENABLE = SmartDockService.KEY_DOCK_ENABLE;
 
     private static final long[] TEST_VIB_PATTERN = { 0, 5 };
     private static final String DEFAULT_VIB_LEVEL = "3";
@@ -84,6 +86,7 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
     private SwitchPreferenceCompat mGameModeSwitch;
     private SwitchPreferenceCompat mEdgeTouchSwitch;
     private SwitchPreferenceCompat mUSB2FastChargeModeSwitch;
+    private SwitchPreferenceCompat mDockSidebarEnableSwitch;
     private CustomSeekBarPreference mVibratorStrengthPreference;
     private Vibrator mVibrator;
 
@@ -180,6 +183,28 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
             mVibratorStrengthPreference.setOnPreferenceChangeListener(this);
         } else {
             mVibratorStrengthPreference.setEnabled(false);
+        }
+
+        // Smart Sidebar File Dock enable switch
+        mDockSidebarEnableSwitch = (SwitchPreferenceCompat) findPreference(KEY_DOCK_SIDEBAR_ENABLE);
+        if (mDockSidebarEnableSwitch != null) {
+            mDockSidebarEnableSwitch.setOnPreferenceChangeListener((pref, value) -> {
+                boolean enabled = (Boolean) value;
+                Context context = getContext();
+                if (context != null) {
+                    PreferenceManager.getDefaultSharedPreferences(context).edit()
+                            .putBoolean(KEY_DOCK_SIDEBAR_ENABLE, enabled)
+                            .apply();
+                    Intent intent = new Intent(context, SmartDockService.class);
+                    intent.putExtra("enable", enabled);
+                    if (enabled) {
+                        context.startService(intent);
+                    } else {
+                        context.stopService(intent);
+                    }
+                }
+                return true;
+            });
         }
     }
 

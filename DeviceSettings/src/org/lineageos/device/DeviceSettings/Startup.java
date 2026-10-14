@@ -71,6 +71,7 @@ public final class Startup extends BroadcastReceiver {
                 org.lineageos.device.DeviceSettings.network.NetworkBandsFragment.restoreNrModeSettings(context);
                 initMaterialEffectSettings(context);
                 org.lineageos.device.DeviceSettings.audioshare.SeparateAppSoundManager.getInstance(context).updateRouting();
+                org.lineageos.device.DeviceSettings.dock.SmartDockService.restoreState(context);
             } catch (Exception e) {
                 Log.e(TAG, "Failed to restore hardware settings during startup", e);
             } finally {
