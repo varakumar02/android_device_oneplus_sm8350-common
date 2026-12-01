@@ -76,6 +76,8 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
     private static final long APTX_MODE_HQ = 0x1000;
     private static final long APTX_MODE_LL = 0x2000;
     private static final String KEY_DOCK_SIDEBAR_ENABLE = SmartDockService.KEY_DOCK_ENABLE;
+    private static final String PROP_IO_SCHEDULER = "persist.sys.parts.storage.scheduler";
+    private static final String PROP_TCP_CONGESTION = "persist.sys.parts.net.tcp_congestion";
 
     private static final long[] TEST_VIB_PATTERN = { 0, 5 };
     private static final String DEFAULT_VIB_LEVEL = "3";
@@ -206,6 +208,20 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
                 return true;
             });
         }
+
+        bindPropertyList("io_scheduler", PROP_IO_SCHEDULER, "adios");
+        bindPropertyList("tcp_congestion", PROP_TCP_CONGESTION, "bbr");
+    }
+
+    // init applies these properties to the kernel, at boot and on every change.
+    private void bindPropertyList(String key, String prop, String def) {
+        ListPreference pref = findPreference(key);
+        if (pref == null) return;
+        pref.setValue(SystemProperties.get(prop, def));
+        pref.setOnPreferenceChangeListener((p, value) -> {
+            SystemProperties.set(prop, (String) value);
+            return true;
+        });
     }
 
     private SwitchPreferenceCompat bindSwitchPref(String key, String sysfsPath) {

@@ -1,0 +1,16 @@
+# Kernel tuning picked in DeviceSettings (OnePlus Settings > Kernel tuning).
+# Shipped on system_ext so init itself reads the persist.sys.* values; vendor_init can't.
+
+# Applied once boot completes, after the ADIOS default in init.qti.kernel.rc, and on every change.
+on property:sys.boot_completed=1 && property:persist.sys.parts.storage.scheduler=*
+    write /sys/block/sda/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdb/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdc/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdd/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sde/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdf/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdg/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdh/queue/scheduler ${persist.sys.parts.storage.scheduler}
+
+on property:persist.sys.parts.net.tcp_congestion=*
+    write /proc/sys/net/ipv4/tcp_congestion_control ${persist.sys.parts.net.tcp_congestion}

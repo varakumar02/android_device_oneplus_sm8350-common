@@ -165,6 +165,8 @@
     <string name="io_scheduler_title">I/O Scheduler</string>
     <string name="io_scheduler_dialog_title">Select I/O Scheduler</string>
 
+    <string name="kernel_tuning_title">Kernel tuning</string>
+
     <!-- Network Kernel Tuning -->
     <string name="network_kernel_category_title">Network Kernel Tuning</string>
     <string name="tcp_congestion_title">TCP Congestion Control</string>
