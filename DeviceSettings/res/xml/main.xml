@@ -220,7 +220,7 @@
 
         <SwitchPreferenceCompat
             android:key="bt_codec_lock"
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:title="@string/bt_codec_lock_title"
             android:summary="@string/bt_codec_lock_summary" />
 
