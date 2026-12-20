@@ -147,12 +147,6 @@
                 android:targetClass="org.lineageos.device.DeviceSettings.network.DualWifiActivity" />
         </Preference>
 
-        <Preference
-            android:key="mobile_data_apps"
-            android:title="@string/mobile_data_apps_title"
-            android:summary="@string/mobile_data_apps_summary"
-            android:fragment="org.lineageos.device.DeviceSettings.network.MobileDataAppsFragment" />
-
     </PreferenceCategory>
 
     <!-- Kernel tuning: init writes the chosen values (init.devicesettings.rc) -->

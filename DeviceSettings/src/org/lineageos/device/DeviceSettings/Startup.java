@@ -78,6 +78,11 @@ public final class Startup extends BroadcastReceiver {
                 org.lineageos.device.DeviceSettings.iris.IrisMemcService.sync(context);
                 org.lineageos.device.DeviceSettings.network.Smart5gService.sync(context);
                 org.lineageos.device.DeviceSettings.network.DualWifi.apply(context);
+                // "Apps on mobile data" is gone: give apps it moved back to the default network.
+                if (!android.net.ConnectivitySettingsManager.getMobileDataPreferredUids(context).isEmpty()) {
+                    android.net.ConnectivitySettingsManager.setMobileDataPreferredUids(context,
+                            java.util.Collections.emptySet());
+                }
                 org.lineageos.device.DeviceSettings.bluetooth.CodecLockService.sync(context);
                 org.lineageos.device.DeviceSettings.network.NetworkBandsFragment.restoreNrModeSettings(context);
                 initMaterialEffectSettings(context);

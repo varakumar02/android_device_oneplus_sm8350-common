@@ -328,7 +328,4 @@
     <string name="dual_wifi_tile_using_backup">Using backup</string>
     <string name="dual_wifi_tile_paused">Paused while locked</string>
     <string name="dual_wifi_tile_no_backup">No backup</string>
-    <string name="mobile_data_apps_title">Apps on mobile data</string>
-    <string name="mobile_data_apps_summary">Chosen apps use mobile data even while Wi-Fi is connected</string>
-    <string name="mobile_data_apps_hint">These apps keep using mobile data while Wi-Fi is on, for example a game while Wi-Fi is busy. Apps that share a user ID switch together.</string>
 </resources>
