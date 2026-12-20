@@ -131,11 +131,11 @@
                 android:targetClass="org.lineageos.device.DeviceSettings.network.NetworkBandsActivity" />
         </Preference>
 
-        <SwitchPreferenceCompat
-            android:key="smart_5g"
-            android:defaultValue="false"
+        <Preference
+            android:key="smart_5g_entry"
             android:title="@string/smart_5g_title"
-            android:summary="@string/smart_5g_summary" />
+            android:summary="@string/smart_5g_summary"
+            android:fragment="org.lineageos.device.DeviceSettings.network.Smart5gFragment" />
 
         <Preference
             android:key="dual_wifi_entry"
