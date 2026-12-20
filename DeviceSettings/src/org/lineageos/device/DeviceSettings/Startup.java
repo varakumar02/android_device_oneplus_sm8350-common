@@ -84,7 +84,7 @@ public final class Startup extends BroadcastReceiver {
                             java.util.Collections.emptySet());
                 }
                 org.lineageos.device.DeviceSettings.bluetooth.CodecLockService.sync(context);
-                org.lineageos.device.DeviceSettings.network.NetworkBandsFragment.restoreNrModeSettings(context);
+                org.lineageos.device.DeviceSettings.network.BandAuto.sync(context);
                 initMaterialEffectSettings(context);
                 org.lineageos.device.DeviceSettings.audioshare.SeparateAppSoundManager.getInstance(context).updateRouting();
 
