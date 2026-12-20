@@ -80,7 +80,7 @@ public class CodecLockService extends Service {
     };
 
     public static boolean isEnabled(Context context) {
-        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY, false);
+        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY, true);
     }
 
     /** Starts or stops the service to match the user's setting. */
