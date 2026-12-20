@@ -135,11 +135,17 @@ public class AudioVolumePreference extends Preference implements SeekBar.OnSeekB
     }
 
     private void updateViews() {
+        float alpha = isEnabled() ? 1.0f : 0.4f;
         if (mBadgeView != null) {
             mBadgeView.setText(mValue == 0 ? mZeroLabel : (mValue + mUnit));
+            mBadgeView.setAlpha(alpha);
         }
         if (mIconView != null) {
             mIconView.setImageResource(mValue == 0 ? mZeroIconRes : mIconRes);
+            mIconView.setAlpha(alpha);
+        }
+        if (mSeekBar != null) {
+            mSeekBar.setAlpha(alpha);
         }
     }
 
@@ -151,11 +157,8 @@ public class AudioVolumePreference extends Preference implements SeekBar.OnSeekB
         }
         if (mIconView != null) {
             mIconView.setEnabled(enabled);
-            mIconView.setAlpha(enabled ? 1.0f : 0.4f);
         }
-        if (mBadgeView != null) {
-            mBadgeView.setAlpha(enabled ? 1.0f : 0.4f);
-        }
+        updateViews();
     }
 
     @Override
