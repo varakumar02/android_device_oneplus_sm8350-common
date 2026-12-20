@@ -43,9 +43,8 @@
 
     <!-- Smart Sidebar File Dock -->
     <string name="dock_title">File Dock</string>
-    <string name="dock_summary">Drag and drop images, text, and links into the dock to stage them across apps</string>
-    <string name="dock_enable">Enable File Dock</string>
-    <string name="dock_enable_summary">Show a floating edge handle to quickly stage and drop content</string>
+    <string name="dock_enable">File Dock</string>
+    <string name="dock_enable_summary">A handle on the screen edge: drop images, text or links on it to keep them, tap it to use them again</string>
     <string name="dock_empty_hint">Drop images, text or links on the handle to save them here</string>
     <string name="dock_empty_title">Nothing saved yet</string>
     <string name="dock_item_image">Image</string>
@@ -54,13 +53,17 @@
     <string name="dock_clear_confirm">Delete everything saved in File Dock?</string>
     <string name="dock_unsupported_format">Unsupported format. Only images (PNG, JPG, GIF, HEIC), text, and links are supported.</string>
     <string name="dock_clear_all">Clear all</string>
+    <string name="dock_clear_storage">Clear File Dock</string>
+    <plurals name="dock_items_saved">
+        <item quantity="one">%d item saved</item>
+        <item quantity="other">%d items saved</item>
+    </plurals>
     <string name="dock_copied_toast">Copied to clipboard</string>
     <string name="dock_saved_toast">Saved from %s</string>
-    <string name="dock_settings_title">File Dock Settings</string>
     <string name="dock_handle_position">Handle Screen Edge</string>
     <string name="dock_handle_position_summary">Place edge handle on the right or left edge</string>
-    <string name="dock_auto_fade">Auto-fade handle</string>
-    <string name="dock_auto_fade_summary">Dim the edge handle when idle to avoid screen distraction</string>
+    <string name="dock_auto_fade">Fade the handle when idle</string>
+    <string name="dock_auto_fade_summary">Dims the handle after a few seconds</string>
 
     <!-- Vibration control -->
     <string name="category_vibrator">Vibrator</string>
