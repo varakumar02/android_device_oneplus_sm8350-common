@@ -82,11 +82,9 @@
     <!-- Touchpanel -->
     <string name="touchpanel_title">Touchpanel</string>
     <string name="game_mode_title">Hyper touch</string>
-    <string name="game_mode_summary">Improve touch response and frame rate stability in games</string>
-    <string name="game_mode_warning">May increase power consumption</string>
+    <string name="game_mode_summary">Improve touch response and frame rate stability in games. May use more battery.</string>
     <string name="edge_touch_title">Unlimit edge touch</string>
-    <string name="edge_touch_summary">Improve your multi-touch experience in games</string>
-    <string name="edge_touch_warning">May increase the possibility of accidental touch</string>
+    <string name="edge_touch_summary">Improve your multi-touch experience in games. May cause more accidental touches.</string>
 
     <!-- Powertools -->
     <string name="Powertools_title">Power Tools</string>
