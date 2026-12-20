@@ -360,6 +360,50 @@
                     android:thumb="@drawable/m3_switch_thumb_drawable"
                     android:track="@drawable/m3_switch_track_drawable" />
             </RelativeLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="12dp"
+                android:background="@color/card_stroke_color" />
+
+            <RelativeLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_toStartOf="@+id/demand_switch"
+                    android:orientation="vertical"
+                    android:paddingEnd="12dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/dual_wifi_demand_title"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary_color" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/dual_wifi_demand_summary"
+                        android:textSize="10sp"
+                        android:textColor="@color/text_secondary_color" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/demand_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentEnd="true"
+                    android:layout_centerVertical="true"
+                    android:thumb="@drawable/m3_switch_thumb_drawable"
+                    android:track="@drawable/m3_switch_track_drawable" />
+            </RelativeLayout>
         </LinearLayout>
 
         <!-- 4. RECENT ACTIVITY -->
