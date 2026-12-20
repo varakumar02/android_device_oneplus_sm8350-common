@@ -45,7 +45,7 @@ public class ShareButtonPreference extends Preference {
         button.setText(mButtonText);
         button.setBackgroundResource(mPrimaryStyle ? R.drawable.btn_primary_m3 : R.drawable.btn_secondary_m3);
         button.setTextColor(getContext().getColor(mPrimaryStyle
-                ? android.R.color.white : android.R.color.holo_red_light));
+                ? R.color.share_on_primary : R.color.share_error));
         button.setEnabled(isEnabled());
         button.setAlpha(isEnabled() ? 1.0f : 0.4f);
         button.setOnClickListener(v -> {

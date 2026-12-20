@@ -39,7 +39,7 @@
             android:paddingEnd="10dp"
             android:paddingTop="3dp"
             android:paddingBottom="3dp"
-            android:textColor="?android:attr/colorAccent"
+            android:textColor="@color/share_on_container"
             android:textSize="13sp"
             android:textStyle="bold" />
     </RelativeLayout>
@@ -60,7 +60,7 @@
             android:clickable="true"
             android:focusable="true"
             android:src="@drawable/ic_volume_up"
-            android:tint="?android:attr/colorAccent" />
+            android:tint="@color/share_primary" />
 
         <SeekBar
             android:id="@+id/volume_seekbar"

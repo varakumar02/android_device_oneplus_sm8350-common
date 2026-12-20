@@ -3,10 +3,8 @@
     android:color="?android:attr/colorControlHighlight">
     <item>
         <shape android:shape="rectangle">
-            <!-- Pill shape rounded corners -->
             <corners android:radius="24dp" />
-            <!-- Solid accent color background -->
-            <solid android:color="?android:attr/colorAccent" />
+            <solid android:color="@color/share_primary" />
             <padding
                 android:bottom="12dp"
                 android:left="24dp"

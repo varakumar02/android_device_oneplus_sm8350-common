@@ -23,4 +23,12 @@
     <color name="text_muted_color">#808090</color>
     <color name="sub_card_bg_color">#222228</color>
 
+    <!-- Audio Sharing: Material You roles, dark -->
+    <color name="share_primary">@android:color/system_accent1_200</color>
+    <color name="share_on_primary">@android:color/system_accent1_800</color>
+    <color name="share_container">@android:color/system_accent2_700</color>
+    <color name="share_on_container">@android:color/system_accent2_100</color>
+    <color name="share_outline">@android:color/system_neutral2_400</color>
+    <color name="share_error">#F2B8B5</color>
+
 </resources>
