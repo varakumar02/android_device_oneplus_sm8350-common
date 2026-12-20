@@ -167,6 +167,70 @@ public final class BandPlan {
         return out;
     }
 
+    private static final int WEAK_LTE = -115;  // dBm RSRP
+    private static final int WEAK_NR = -112;   // dBm SS-RSRP
+    private static final int MIN_SIGNAL = 5;
+    private static final int MIN_HOUR = 3;
+    private static final double SLOW = 0.4;    // below 40 % of the best band at this hour
+
+    /**
+     * Narrows a seed with what was measured in this area: drops bands with weak signal here and
+     * bands that are slow at this hour while another one is much faster. At least one 4G band
+     * always stays, for calls. {@code why} gets one line per dropped band (may be null).
+     */
+    static Set<String> refine(Set<String> seed, Map<String, BandStats.Band> stats, int hour,
+            List<String> why) {
+        Set<String> out = new TreeSet<>(seed);
+        long best = -1;
+        for (String k : seed) {
+            BandStats.Band b = stats.get(k);
+            if (b != null && b.hourN[hour] >= MIN_HOUR) {
+                best = Math.max(best, b.hourAvg(hour));
+            }
+        }
+        for (String k : seed) {
+            BandStats.Band b = stats.get(k);
+            if (b == null) {
+                continue;
+            }
+            boolean nr = k.startsWith(NR + ":");
+            if (b.n >= MIN_SIGNAL && b.rsrp() < (nr ? WEAK_NR : WEAK_LTE)) {
+                out.remove(k);
+                note(why, k, "weak here, " + b.rsrp() + " dBm");
+            } else if (best > 0 && b.hourN[hour] >= MIN_HOUR && b.hourAvg(hour) < best * SLOW) {
+                out.remove(k);
+                note(why, k, "slow at this hour, " + b.hourAvg(hour) / 1000 + " Mbit/s");
+            }
+        }
+        if (!hasRat(out, LTE)) {
+            // keep the 4G band with the best signal (or the first) for calls
+            String keep = null;
+            int keepRsrp = Integer.MIN_VALUE;
+            for (String k : seed) {
+                if (!k.startsWith(LTE + ":")) {
+                    continue;
+                }
+                BandStats.Band b = stats.get(k);
+                int r = b == null ? Integer.MIN_VALUE + 1 : b.rsrp();
+                if (keep == null || r > keepRsrp) {
+                    keep = k;
+                    keepRsrp = r;
+                }
+            }
+            if (keep != null) {
+                out.add(keep);
+            }
+        }
+        return out;
+    }
+
+    private static void note(List<String> why, String band, String reason) {
+        if (why != null) {
+            String[] p = band.split(":");
+            why.add((Integer.parseInt(p[0]) == NR ? "n" : "B") + p[1] + ": " + reason);
+        }
+    }
+
     static boolean hasRat(Set<String> bands, int rat) {
         for (String k : bands) {
             if (k.startsWith(rat + ":")) {

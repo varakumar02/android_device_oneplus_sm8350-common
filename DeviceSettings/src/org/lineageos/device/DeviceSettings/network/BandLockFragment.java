@@ -53,13 +53,17 @@ public class BandLockFragment extends PreferenceFragmentCompat {
     private ListPreference mSim, mMode, mGoal, mType, mNr;
     private Preference mPlan, mApply, mNow, mLog;
     private PreferenceCategory mAutoCat, mManualCat;
+    private androidx.preference.SwitchPreferenceCompat mKnownOnly, mStandby;
     private final List<CheckBoxPreference> mBandBoxes = new ArrayList<>();
 
     private TelephonyManager mTm;
     private NowCallback mNowCallback;
     private List<PhysicalChannelConfig> mChannels = new ArrayList<>();
     private SignalStrength mSignal;
-    private final Runnable mLogRefresh = () -> mHandler.post(this::refreshLog);
+    private final Runnable mLogRefresh = () -> mHandler.post(() -> {
+        refreshLog();
+        refreshPlan();
+    });
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -133,6 +137,29 @@ public class BandLockFragment extends PreferenceFragmentCompat {
         mAutoCat.addPreference(mGoal);
         mPlan = info(c);
         mAutoCat.addPreference(mPlan);
+        mKnownOnly = new androidx.preference.SwitchPreferenceCompat(c);
+        mKnownOnly.setPersistent(false);
+        mKnownOnly.setTitle(R.string.band_known_only);
+        mKnownOnly.setSummary(R.string.band_known_only_summary);
+        mKnownOnly.setOnPreferenceChangeListener((p, v) -> {
+            BandPlan.prefs(requireContext()).edit()
+                    .putBoolean(BandAuto.KEY_KNOWN_ONLY + mSubId, (Boolean) v).apply();
+            BandAuto.sync(requireContext());
+            return true;
+        });
+        mAutoCat.addPreference(mKnownOnly);
+        mStandby = new androidx.preference.SwitchPreferenceCompat(c);
+        mStandby.setPersistent(false);
+        mStandby.setTitle(R.string.band_standby);
+        mStandby.setSummary(R.string.band_standby_summary);
+        mStandby.setVisible(mSubs.size() > 1);
+        mStandby.setOnPreferenceChangeListener((p, v) -> {
+            BandPlan.prefs(requireContext()).edit()
+                    .putBoolean(BandAuto.KEY_STANDBY_COVERAGE, (Boolean) v).apply();
+            BandAuto.sync(requireContext());
+            return true;
+        });
+        mAutoCat.addPreference(mStandby);
 
         mManualCat = category(c, R.string.band_manual_category);
         screen.addPreference(mManualCat);
@@ -252,6 +279,8 @@ public class BandLockFragment extends PreferenceFragmentCompat {
         mGoal.setValue(BandPlan.goal(c, subId));
         mType.setValue(BandPlan.networkType(c, subId));
         mNr.setValue(String.valueOf(BandPlan.nrMode(c, subId)));
+        mKnownOnly.setChecked(BandPlan.prefs(c).getBoolean(BandAuto.KEY_KNOWN_ONLY + subId, false));
+        mStandby.setChecked(BandPlan.prefs(c).getBoolean(BandAuto.KEY_STANDBY_COVERAGE, true));
         Set<String> manual = BandPlan.manualBands(c, subId);
         for (CheckBoxPreference box : mBandBoxes) {
             box.setChecked(manual.contains(box.getKey()));
@@ -288,7 +317,9 @@ public class BandLockFragment extends PreferenceFragmentCompat {
             return;
         }
         Set<String> bands = BandPlan.seed(op, BandPlan.goal(requireContext(), mSubId));
-        mPlan.setSummary(getString(R.string.band_plan, op.name, BandAuto.label(bands)));
+        String why = BandAuto.explain(mSubId);
+        mPlan.setSummary(getString(R.string.band_plan, op.name, BandAuto.label(bands))
+                + (TextUtils.isEmpty(why) ? "" : "\n" + why));
     }
 
     private TelephonyManager mTmFor(int subId) {

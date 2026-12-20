@@ -198,6 +198,13 @@
     <string name="band_goal_battery">Battery: 4G bands that use less power</string>
     <string name="band_plan">%1$s: %2$s</string>
     <string name="band_plan_unknown">Operator %1$s is not in the band table yet: Auto leaves the bands unlocked</string>
+    <string name="band_known_only">Only in known areas</string>
+    <string name="band_known_only_summary">Lock only where this phone has measured the bands; elsewhere the modem picks</string>
+    <string name="band_standby">Standby SIM: coverage bands</string>
+    <string name="band_standby_summary">The SIM not used for mobile data stays on bands that reach far, to save battery</string>
+    <string name="band_why_standby">Standby SIM: coverage bands</string>
+    <string name="band_why_unknown_area">New area: unlocked until it is measured</string>
+    <string name="band_why_bad">These bands lost service here before: unlocked</string>
     <string name="band_manual_category">Manual</string>
     <string name="band_apply">Apply</string>
     <string name="band_apply_summary">Lock to the bands checked below. The mobile network restarts for a few seconds</string>

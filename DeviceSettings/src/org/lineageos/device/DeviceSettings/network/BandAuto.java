@@ -37,11 +37,23 @@ import java.util.concurrent.CopyOnWriteArraySet;
  *   load is never cut by the switch.
  * - Safety net: 30 s after a lock, a SIM without service gets its lock removed (Auto also
  *   remembers that set as bad for this area).
+ * - Learning: per area, signal per band (at most every 30 s) and, on the data SIM, speed while
+ *   data is busy; Auto drops bands that are weak here or slow at this hour (BandPlan.refine).
+ * - Optional: lock only in known areas; the SIM not used for data gets Coverage bands.
  */
 public class BandAuto extends Service {
 
     private static final String TAG = "BandAuto";
     private static final long SAFETY_MS = 30_000;
+    private static final long SAMPLE_MS = 30_000;
+    private static final long SAVE_MS = 10 * 60_000;
+    private static final long BUSY_KBPS = 200;   // below: data idle, no speed sample
+
+    public static final String KEY_KNOWN_ONLY = "known_only_";   // + subId
+    public static final String KEY_STANDBY_COVERAGE = "standby_coverage";
+
+    /** Per subscription, why Auto chose what it did; read by the page. */
+    private static final Map<Integer, String> sExplain = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int LOG_SIZE = 10;
 
     private static final List<String> sLog = new ArrayList<>();
@@ -56,7 +68,9 @@ public class BandAuto extends Service {
         ServiceState state;
         String area;                  // "mccmnc:tac", null while unknown
         Runnable safety;
-        boolean held;                 // safety net fired: no lock until the settings change
+        boolean held;
+        List<android.telephony.PhysicalChannelConfig> channels = new ArrayList<>();
+        long lastSample, lastBytes;                 // safety net fired: no lock until the settings change
 
         Sub(int id, int slot, TelephonyManager tm) {
             this.id = id;
@@ -70,6 +84,14 @@ public class BandAuto extends Service {
     private SubscriptionManager.OnSubscriptionsChangedListener mSubListener;
     private DisplayManager.DisplayListener mDisplayListener;
     private boolean mInteractive = true;
+    private BandStats mStats;
+    private final Runnable mSave = new Runnable() {
+        @Override
+        public void run() {
+            mStats.save();
+            mHandler.postDelayed(this, SAVE_MS);
+        }
+    };
 
     /** Starts the service, or makes it re-read the settings. */
     public static void sync(Context context) {
@@ -80,6 +102,11 @@ public class BandAuto extends Service {
         synchronized (sLog) {
             return new ArrayList<>(sLog);
         }
+    }
+
+    /** Auto's last reasoning for a SIM, or null. */
+    public static String explain(int subId) {
+        return sExplain.get(subId);
     }
 
     public static void addListener(Runnable r) {
@@ -93,6 +120,8 @@ public class BandAuto extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        mStats = new BandStats(this);
+        mHandler.postDelayed(mSave, SAVE_MS);
         PowerManager pm = getSystemService(PowerManager.class);
         mInteractive = pm.isInteractive();
         mDisplayListener = new DisplayManager.DisplayListener() {
@@ -186,7 +215,10 @@ public class BandAuto extends Service {
     }
 
     private class SubCallback extends TelephonyCallback
-            implements TelephonyCallback.ServiceStateListener {
+            implements TelephonyCallback.ServiceStateListener,
+            TelephonyCallback.PhysicalChannelConfigListener,
+            TelephonyCallback.SignalStrengthsListener,
+            TelephonyCallback.ActiveDataSubscriptionIdListener {
         private final Sub mSub;
 
         SubCallback(Sub sub) {
@@ -201,6 +233,66 @@ public class BandAuto extends Service {
                 mSub.area = area;
                 update(mSub, false);
             }
+        }
+
+        @Override
+        public void onPhysicalChannelConfigChanged(
+                List<android.telephony.PhysicalChannelConfig> configs) {
+            mSub.channels = configs;
+        }
+
+        @Override
+        public void onSignalStrengthsChanged(android.telephony.SignalStrength signal) {
+            sample(mSub, signal);
+        }
+
+        @Override
+        public void onActiveDataSubscriptionIdChanged(int subId) {
+            updateAll();   // the standby SIM may have changed
+        }
+    }
+
+    /** Records signal (and speed on the data SIM) for the primary band in this area. */
+    private void sample(Sub s, android.telephony.SignalStrength signal) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (s.area == null || now - s.lastSample < SAMPLE_MS) {
+            return;
+        }
+        String band = null;
+        boolean nr = false;
+        for (android.telephony.PhysicalChannelConfig c : s.channels) {
+            if (c.getConnectionStatus()
+                    == android.telephony.PhysicalChannelConfig.CONNECTION_PRIMARY_SERVING
+                    && c.getBand() > 0) {
+                nr = c.getNetworkType() == TelephonyManager.NETWORK_TYPE_NR;
+                band = (nr ? BandPlan.NR : BandPlan.LTE) + ":" + c.getBand();
+            }
+        }
+        long bytes = android.net.TrafficStats.getMobileRxBytes()
+                + android.net.TrafficStats.getMobileTxBytes();
+        long dt = now - s.lastSample;
+        // over a long gap the average says nothing about the band's speed
+        long kbps = s.lastSample == 0 || dt > 3 * SAMPLE_MS ? 0 : (bytes - s.lastBytes) * 8 / dt;
+        s.lastSample = now;
+        s.lastBytes = bytes;
+        if (band == null) {
+            return;
+        }
+        int rsrp = Integer.MAX_VALUE;
+        for (android.telephony.CellSignalStrength c : signal.getCellSignalStrengths()) {
+            if (nr && c instanceof android.telephony.CellSignalStrengthNr) {
+                rsrp = ((android.telephony.CellSignalStrengthNr) c).getSsRsrp();
+            } else if (!nr && c instanceof android.telephony.CellSignalStrengthLte) {
+                rsrp = ((android.telephony.CellSignalStrengthLte) c).getRsrp();
+            }
+        }
+        if (rsrp != Integer.MAX_VALUE && rsrp != android.telephony.CellInfo.UNAVAILABLE) {
+            mStats.addSignal(s.area, band, rsrp);
+        }
+        if (s.id == android.telephony.SubscriptionManager.getActiveDataSubscriptionId()
+                && kbps >= BUSY_KBPS) {
+            mStats.addSpeed(s.area, band, kbps,
+                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
         }
     }
 
@@ -238,12 +330,32 @@ public class BandAuto extends Service {
         if (!BandPlan.MODE_AUTO.equals(mode)) {
             return new TreeSet<>();
         }
-        Set<String> bands = BandPlan.seed(BandPlan.operator(s.tm.getSimOperator()),
-                BandPlan.goal(this, s.id));
-        if (s.area != null && BandPlan.prefs(this).getStringSet("bad_" + s.area, null) != null
-                && BandPlan.prefs(this).getStringSet("bad_" + s.area, null).equals(bands)) {
-            return new TreeSet<>();   // this set lost service here before
+        android.content.SharedPreferences p = BandPlan.prefs(this);
+        String goal = BandPlan.goal(this, s.id);
+        boolean standby = s.id != android.telephony.SubscriptionManager.getActiveDataSubscriptionId()
+                && p.getBoolean(KEY_STANDBY_COVERAGE, true);
+        if (standby) {
+            goal = BandPlan.GOAL_COVERAGE;
         }
+        BandPlan.Operator op = BandPlan.operator(s.tm.getSimOperator());
+        Set<String> bands = BandPlan.seed(op, goal);
+        List<String> why = new ArrayList<>();
+        if (standby) {
+            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_standby));
+        }
+        boolean known = s.area != null && mStats.samples(s.area) >= BandStats.KNOWN_SAMPLES;
+        if (p.getBoolean(KEY_KNOWN_ONLY + s.id, false) && !known) {
+            bands = new TreeSet<>();
+            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_unknown_area));
+        } else if (known && !bands.isEmpty()) {
+            bands = BandPlan.refine(bands, mStats.area(s.area),
+                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), why);
+        }
+        if (s.area != null && bands.equals(p.getStringSet("bad_" + s.area, null))) {
+            bands = new TreeSet<>();   // this set lost service here before
+            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_bad));
+        }
+        sExplain.put(s.id, android.text.TextUtils.join("\n", why));
         return bands;
     }
 
@@ -336,6 +448,8 @@ public class BandAuto extends Service {
 
     @Override
     public void onDestroy() {
+        mHandler.removeCallbacks(mSave);
+        mStats.save();
         for (Sub s : mSubs.values()) {
             dropSub(s);
         }
