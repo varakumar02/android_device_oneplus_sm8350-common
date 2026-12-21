@@ -121,6 +121,7 @@ public class BandAuto extends Service {
 
     private void setLocked(Sub s, Set<String> bands) {
         sLocked.put(s.id, bands);
+        Smart5gService.refresh(this);
     }
 
     /** Auto's bands for a SIM: what it uses now, else what it would start with. */
@@ -196,6 +197,7 @@ public class BandAuto extends Service {
             Log.w(TAG, "callback for sub " + s.id, e);
         }
         mSubs.put(s.id, s);
+        Smart5gService.refresh(this);   // no pause left over from before
         // New SIM (boot or swap): its saved settings go in now.
         BandPlan.applyNrMode(this, s.id, s.slot);
         update(s, true);
