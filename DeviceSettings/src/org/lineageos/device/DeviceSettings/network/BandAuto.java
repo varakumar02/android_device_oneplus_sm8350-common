@@ -13,33 +13,39 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.telephony.AccessNetworkConstants.AccessNetworkType;
+import android.telephony.CellIdentity;
+import android.telephony.CellIdentityLte;
+import android.telephony.CellIdentityNr;
+import android.telephony.NetworkRegistrationInfo;
 import android.telephony.ServiceState;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
-import android.text.format.DateFormat;
+import android.text.TextUtils;
 import android.util.Log;
+import android.widget.Toast;
+
+import org.lineageos.device.DeviceSettings.R;
 
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.function.Consumer;
 
 /**
- * Keeps every SIM's band lock applied: the modem forgets it at reboot, and Auto picks bands
- * from the operator, the goal and (later) what was measured here.
- * - Manual locks are applied at once; Auto locks while the screen is off, so a call or a page
- *   load is never cut by the switch.
- * - Safety net: 30 s after a lock, a SIM without service gets its lock removed (Auto also
- *   remembers that set as bad for this area).
+ * Keeps every SIM's band lock applied: the modem forgets it at reboot, and Auto picks bands from
+ * the operator and from what was measured in this area.
+ * - Changes made on the page go in at once; Auto's own later changes wait for the screen to be
+ *   off, so a call or a page load is never cut by the switch.
+ * - Safety net: a SIM left without 4G/5G service by a lock gets the lock removed (Auto also leaves that
+ *   set out in this area for a day).
  * - Learning: per area, signal per band (at most every 30 s) and, on the data SIM, speed while
- *   data is busy; Auto drops bands that are weak here or slow at this hour (BandPlan.refine).
- * - Optional: lock only in known areas; the SIM not used for data gets Coverage bands.
+ *   data is busy. It runs in every mode, so Auto knows the area when it is turned on.
  */
 public class BandAuto extends Service {
 
@@ -48,16 +54,17 @@ public class BandAuto extends Service {
     private static final long SAMPLE_MS = 30_000;
     private static final long SAVE_MS = 10 * 60_000;
     private static final long BUSY_KBPS = 200;   // below: data idle, no speed sample
+    private static final long BAD_MS = 24 * 3600_000L;
 
-    public static final String KEY_KNOWN_ONLY = "known_only_";   // + subId
-    public static final String KEY_STANDBY_COVERAGE = "standby_coverage";
-
-    /** Per subscription, why Auto chose what it did; read by the page. */
-    private static final Map<Integer, String> sExplain = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final int LOG_SIZE = 10;
-
-    private static final List<String> sLog = new ArrayList<>();
-    private static final CopyOnWriteArraySet<Runnable> sListeners = new CopyOnWriteArraySet<>();
+    /** Per subscription, the bands Auto is using; read by the page. */
+    private static final Map<Integer, Set<String>> sAuto =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Per subscription, the lock the modem has now. */
+    private static final Map<Integer, Set<String>> sLocked =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** Waiting for the modem's answer to a change made on the page. */
+    private static final Map<Integer, Consumer<Boolean>> sPending =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Per subscription: what is applied and the area it is in. */
     private static final class Sub {
@@ -68,9 +75,7 @@ public class BandAuto extends Service {
         ServiceState state;
         String area;                  // "mccmnc:tac", null while unknown
         Runnable safety;
-        boolean held;
-        List<android.telephony.PhysicalChannelConfig> channels = new ArrayList<>();
-        long lastSample, lastBytes;                 // safety net fired: no lock until the settings change
+        long lastSample, lastBytes;
 
         Sub(int id, int slot, TelephonyManager tm) {
             this.id = id;
@@ -98,23 +103,31 @@ public class BandAuto extends Service {
         context.startService(new Intent(context, BandAuto.class));
     }
 
-    public static List<String> log() {
-        synchronized (sLog) {
-            return new ArrayList<>(sLog);
+    /** Applies a change made on the page; {@code done} gets whether the modem took it. */
+    static void sync(Context context, int subId, Consumer<Boolean> done) {
+        sPending.put(subId, done);
+        sync(context);
+    }
+
+    static boolean lockedWithoutNr(Context context, int subId) {
+        Set<String> bands = sLocked.get(subId);
+        if (bands == null && BandPlan.MODE_MANUAL.equals(BandPlan.mode(context, subId))) {
+            bands = BandPlan.manualBands(context, subId);   // just started, about to be applied
         }
+        return bands != null && !bands.isEmpty() && !BandPlan.hasRat(bands, BandPlan.NR);
     }
 
-    /** Auto's last reasoning for a SIM, or null. */
-    public static String explain(int subId) {
-        return sExplain.get(subId);
+    private void setLocked(Sub s, Set<String> bands) {
+        sLocked.put(s.id, bands);
+        Smart5gService.refresh(this);
     }
 
-    public static void addListener(Runnable r) {
-        sListeners.add(r);
-    }
-
-    public static void removeListener(Runnable r) {
-        sListeners.remove(r);
+    /** Auto's bands for a SIM: what it uses now, else what it would start with. */
+    static Set<String> autoBands(Context context, int subId) {
+        Set<String> now = sAuto.get(subId);
+        return now != null ? now : BandPlan.seed(BandPlan.operator(
+                context.getSystemService(TelephonyManager.class)
+                        .createForSubscriptionId(subId).getSimOperator()));
     }
 
     @Override
@@ -159,11 +172,8 @@ public class BandAuto extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         refreshSubs();
-        // A settings change from the page: Manual goes in at once, Auto too (the user is
-        // looking at the page and expects it).
+        // A change from the page goes in at once, also in Auto.
         for (Sub s : mSubs.values()) {
-            s.held = false;
-            BandPlan.applyRadioSettings(this, s.id, s.slot);
             update(s, true);
         }
         return START_STICKY;
@@ -199,8 +209,9 @@ public class BandAuto extends Service {
             Log.w(TAG, "callback for sub " + s.id, e);
         }
         mSubs.put(s.id, s);
+        Smart5gService.refresh(this);   // no pause left over from before
         // New SIM (boot or swap): its saved settings go in now.
-        BandPlan.applyRadioSettings(this, s.id, s.slot);
+        BandPlan.applyNrMode(this, s.id, s.slot);
         update(s, true);
     }
 
@@ -216,9 +227,7 @@ public class BandAuto extends Service {
 
     private class SubCallback extends TelephonyCallback
             implements TelephonyCallback.ServiceStateListener,
-            TelephonyCallback.PhysicalChannelConfigListener,
-            TelephonyCallback.SignalStrengthsListener,
-            TelephonyCallback.ActiveDataSubscriptionIdListener {
+            TelephonyCallback.SignalStrengthsListener {
         private final Sub mSub;
 
         SubCallback(Sub sub) {
@@ -236,19 +245,8 @@ public class BandAuto extends Service {
         }
 
         @Override
-        public void onPhysicalChannelConfigChanged(
-                List<android.telephony.PhysicalChannelConfig> configs) {
-            mSub.channels = configs;
-        }
-
-        @Override
         public void onSignalStrengthsChanged(android.telephony.SignalStrength signal) {
             sample(mSub, signal);
-        }
-
-        @Override
-        public void onActiveDataSubscriptionIdChanged(int subId) {
-            updateAll();   // the standby SIM may have changed
         }
     }
 
@@ -258,16 +256,11 @@ public class BandAuto extends Service {
         if (s.area == null || now - s.lastSample < SAMPLE_MS) {
             return;
         }
-        String band = null;
-        boolean nr = false;
-        for (android.telephony.PhysicalChannelConfig c : s.channels) {
-            if (c.getConnectionStatus()
-                    == android.telephony.PhysicalChannelConfig.CONNECTION_PRIMARY_SERVING
-                    && c.getBand() > 0) {
-                nr = c.getNetworkType() == TelephonyManager.NETWORK_TYPE_NR;
-                band = (nr ? BandPlan.NR : BandPlan.LTE) + ":" + c.getBand();
-            }
-        }
+        // The serving cell, not PhysicalChannelConfig: this modem leaves the band out there.
+        CellIdentity cell = servingCell(s.state);
+        boolean nr = cell instanceof CellIdentityNr;
+        String band = nr ? nrBand(s, (CellIdentityNr) cell)
+                : cell instanceof CellIdentityLte ? lteBand((CellIdentityLte) cell) : null;
         long bytes = android.net.TrafficStats.getMobileRxBytes()
                 + android.net.TrafficStats.getMobileTxBytes();
         long dt = now - s.lastSample;
@@ -296,23 +289,38 @@ public class BandAuto extends Service {
         }
     }
 
-    /** "mccmnc:tac" of the serving cell, or null. */
-    private static String area(Sub s) {
-        ServiceState st = s.state;
-        if (st == null || st.getOperatorNumeric() == null) {
+    /** The 4G/5G cell the SIM is registered on, or null. */
+    private static CellIdentity servingCell(ServiceState state) {
+        if (state == null) {
             return null;
         }
-        for (android.telephony.NetworkRegistrationInfo nri : st.getNetworkRegistrationInfoList()) {
-            android.telephony.CellIdentity ci = nri.getCellIdentity();
-            int tac = ci instanceof android.telephony.CellIdentityNr
-                    ? ((android.telephony.CellIdentityNr) ci).getTac()
-                    : ci instanceof android.telephony.CellIdentityLte
-                            ? ((android.telephony.CellIdentityLte) ci).getTac() : -1;
-            if (tac > 0 && tac != Integer.MAX_VALUE) {
-                return st.getOperatorNumeric() + ":" + tac;
+        for (NetworkRegistrationInfo nri : state.getNetworkRegistrationInfoList()) {
+            CellIdentity ci = nri.getCellIdentity();
+            if (nri.getDomain() == NetworkRegistrationInfo.DOMAIN_PS
+                    && (ci instanceof CellIdentityNr || ci instanceof CellIdentityLte)) {
+                return ci;
             }
         }
         return null;
+    }
+
+    private static String nrBand(Sub s, CellIdentityNr cell) {
+        int band = BandPlan.nrBand(cell, BandPlan.operator(s.tm.getSimOperator()));
+        return band > 0 ? BandPlan.NR + ":" + band : null;
+    }
+
+    private static String lteBand(CellIdentityLte cell) {
+        int band = BandCatalog.lteBand(cell.getEarfcn());
+        return band > 0 ? BandPlan.LTE + ":" + band : null;
+    }
+
+    /** "mccmnc:tac" of the serving cell, or null. */
+    private static String area(Sub s) {
+        CellIdentity ci = servingCell(s.state);
+        int tac = ci instanceof CellIdentityNr ? ((CellIdentityNr) ci).getTac()
+                : ci instanceof CellIdentityLte ? ((CellIdentityLte) ci).getTac() : -1;
+        return tac > 0 && tac != Integer.MAX_VALUE && !TextUtils.isEmpty(s.state.getOperatorNumeric())
+                ? s.state.getOperatorNumeric() + ":" + tac : null;
     }
 
     private void updateAll() {
@@ -330,62 +338,52 @@ public class BandAuto extends Service {
         if (!BandPlan.MODE_AUTO.equals(mode)) {
             return new TreeSet<>();
         }
-        android.content.SharedPreferences p = BandPlan.prefs(this);
-        String goal = BandPlan.goal(this, s.id);
-        boolean standby = s.id != android.telephony.SubscriptionManager.getActiveDataSubscriptionId()
-                && p.getBoolean(KEY_STANDBY_COVERAGE, true);
-        if (standby) {
-            goal = BandPlan.GOAL_COVERAGE;
-        }
-        BandPlan.Operator op = BandPlan.operator(s.tm.getSimOperator());
-        Set<String> bands = BandPlan.seed(op, goal);
-        List<String> why = new ArrayList<>();
-        if (standby) {
-            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_standby));
-        }
-        boolean known = s.area != null && mStats.samples(s.area) >= BandStats.KNOWN_SAMPLES;
-        if (p.getBoolean(KEY_KNOWN_ONLY + s.id, false) && !known) {
-            bands = new TreeSet<>();
-            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_unknown_area));
-        } else if (known && !bands.isEmpty()) {
+        Set<String> bands = BandPlan.seed(BandPlan.operator(s.tm.getSimOperator()));
+        // An operator that is not in the table: leave the choice to the modem.
+        if (!bands.isEmpty() && s.area != null
+                && mStats.samples(s.area) >= BandStats.KNOWN_SAMPLES) {
             bands = BandPlan.refine(bands, mStats.area(s.area),
-                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), why);
+                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
         }
-        if (s.area != null && bands.equals(p.getStringSet("bad_" + s.area, null))) {
+        android.content.SharedPreferences p = BandPlan.prefs(this);
+        if (bands.equals(p.getStringSet("bad_" + s.area, null))
+                && System.currentTimeMillis() - p.getLong("bad_at_" + s.area, 0) < BAD_MS) {
             bands = new TreeSet<>();   // this set lost service here before
-            why.add(getString(org.lineageos.device.DeviceSettings.R.string.band_why_bad));
         }
-        sExplain.put(s.id, android.text.TextUtils.join("\n", why));
+        sAuto.put(s.id, bands);
         return bands;
     }
 
     /** Applies the wanted set when it changed; Auto waits for the screen to be off. */
     private void update(Sub s, boolean now) {
-        Set<String> want = s.held ? new TreeSet<>() : desired(s);
-        if (want.equals(s.applied)) {
-            return;
-        }
-        if (s.applied == null && want.isEmpty()) {
-            s.applied = want;   // never locked by us: nothing to undo, stay quiet
-            return;
+        Consumer<Boolean> done = now ? sPending.remove(s.id) : null;
+        Set<String> want = desired(s);
+        if (done == null) {
+            if (want.equals(s.applied)) {
+                return;
+            }
+            if (s.applied == null && want.isEmpty()) {
+                s.applied = want;   // never locked by us: nothing to undo
+                return;
+            }
         }
         boolean auto = BandPlan.MODE_AUTO.equals(BandPlan.mode(this, s.id));
         if (auto && !now && mInteractive) {
             return;   // next screen-off
         }
+        Set<String> before = s.applied;
         s.applied = want;
         BandPlan.apply(this, s.id, want, getMainExecutor(), ok -> {
-            if (!ok) {
-                addLog(getString(org.lineageos.device.DeviceSettings.R.string.band_log_rejected,
-                        s.slot + 1));
-                return;
+            Log.i(TAG, "sub " + s.id + (ok ? " locked to " : " modem refused ") + label(want));
+            if (ok) {
+                setLocked(s, want);
+            } else {
+                s.applied = before;
             }
-            addLog(want.isEmpty()
-                    ? getString(org.lineageos.device.DeviceSettings.R.string.band_log_unlocked,
-                            s.slot + 1)
-                    : getString(org.lineageos.device.DeviceSettings.R.string.band_log_locked,
-                            s.slot + 1, label(want)));
-            if (!want.isEmpty()) {
+            if (done != null) {
+                done.accept(ok);
+            }
+            if (ok && !want.isEmpty()) {
                 armSafety(s, want, auto);
             }
         });
@@ -396,26 +394,37 @@ public class BandAuto extends Service {
             mHandler.removeCallbacks(s.safety);
         }
         s.safety = () -> {
-            s.safety = null;
             ServiceState st = s.tm.getServiceState();
-            android.telephony.NetworkRegistrationInfo ps = st == null ? null
-                    : st.getNetworkRegistrationInfo(
-                            android.telephony.NetworkRegistrationInfo.DOMAIN_PS,
-                            android.telephony.AccessNetworkConstants.TRANSPORT_TYPE_WWAN);
-            boolean ok = st != null && (st.getState() == ServiceState.STATE_IN_SERVICE
-                    || (ps != null && ps.isRegistered()));
+            if (st != null && st.getState() == ServiceState.STATE_POWER_OFF) {
+                mHandler.postDelayed(s.safety, SAFETY_MS);   // airplane mode: judge it later
+                return;
+            }
+            s.safety = null;
+            // Falling back to 2G or 3G is no success either, unless those bands are in the lock.
+            boolean ok = servingCell(st) != null || (st != null
+                    && st.getState() == ServiceState.STATE_IN_SERVICE
+                    && (BandPlan.hasRat(bands, AccessNetworkType.UTRAN)
+                    || BandPlan.hasRat(bands, AccessNetworkType.GERAN)));
             if (ok || !bands.equals(s.applied)) {
                 return;
             }
             Log.w(TAG, "sub " + s.id + " no service on " + bands + ", unlocking");
-            if (auto && s.area != null) {
-                BandPlan.prefs(this).edit().putStringSet("bad_" + s.area, bands).apply();
+            if (auto) {   // left out in this area for a day
+                BandPlan.prefs(this).edit().putStringSet("bad_" + s.area, bands)
+                        .putLong("bad_at_" + s.area, System.currentTimeMillis()).apply();
+            } else {
+                BandPlan.setMode(this, s.id, BandPlan.MODE_OFF);
             }
-            s.held = true;
+            Toast.makeText(this, R.string.network_bands_lock_removed, Toast.LENGTH_LONG).show();
             s.applied = new TreeSet<>();
-            BandPlan.apply(this, s.id, s.applied, getMainExecutor(), null);
-            addLog(getString(org.lineageos.device.DeviceSettings.R.string.band_log_safety,
-                    s.slot + 1));
+            BandPlan.apply(this, s.id, s.applied, getMainExecutor(), done -> {
+                setLocked(s, s.applied);
+                // without a restart the modem stays on 2G
+                if (s.tm.getCallState() == TelephonyManager.CALL_STATE_IDLE) {
+                    s.tm.setRadioPower(false);
+                    mHandler.postDelayed(() -> s.tm.setRadioPower(true), 1500);
+                }
+            });
         };
         mHandler.postDelayed(s.safety, SAFETY_MS);
     }
@@ -431,19 +440,6 @@ public class BandAuto extends Service {
             b.append(Integer.parseInt(p[0]) == BandPlan.NR ? "n" : "B").append(p[1]);
         }
         return b.toString();
-    }
-
-    private void addLog(String s) {
-        Log.i(TAG, s);
-        synchronized (sLog) {
-            sLog.add(0, DateFormat.getTimeFormat(this).format(new Date()) + "  " + s);
-            while (sLog.size() > LOG_SIZE) {
-                sLog.remove(sLog.size() - 1);
-            }
-        }
-        for (Runnable r : sListeners) {
-            r.run();
-        }
     }
 
     @Override

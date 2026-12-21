@@ -60,7 +60,9 @@ public class Smart5gFragment extends PreferenceFragmentCompat {
 
     private void refresh() {
         String reason = Smart5gService.reason();
-        if (!Smart5gService.running()) {
+        if (BandPlan.tileBlocksNr(requireContext())) {
+            mStatus.setSummary(R.string.smart_5g_status_tile);
+        } else if (!Smart5gService.running()) {
             mStatus.setSummary(R.string.smart_5g_status_off);
         } else if (reason == null) {
             mStatus.setSummary(R.string.smart_5g_status_on);

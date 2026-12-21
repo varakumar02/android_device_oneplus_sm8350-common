@@ -7,13 +7,15 @@ package org.lineageos.device.DeviceSettings.network;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.provider.Settings;
 import android.telephony.AccessNetworkConstants.AccessNetworkType;
+import android.telephony.CellIdentityNr;
 import android.telephony.RadioAccessSpecifier;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,26 +24,23 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
- * Band lock state and plans, per subscription. A band is written "rat:band" (rat = an
- * AccessNetworkType: NGRAN 6, EUTRAN 3, UTRAN 2, GERAN 1), as the old page stored it.
+ * Band lock settings and plans, per subscription. A band is written "rat:band" (rat = an
+ * AccessNetworkType: NGRAN 6, EUTRAN 3, UTRAN 2, GERAN 1).
  *
- * Auto mode starts from the operator's known bands (found by MCC-MNC, not by the network name)
- * and keeps the ones that fit the chosen goal; BandAuto refines that with what this phone
- * measured.
+ * Auto mode starts from the operator's known bands (found by MCC-MNC, not by the network name),
+ * adds the ones this phone saw in the area and drops the weak and slow ones (refine).
  */
 public final class BandPlan {
 
     private static final String TAG = "BandPlan";
-    static final String PREFS = "band_lock";
+    static final String PREFS = "band_lock_prefs";
+    static final String KEY_BANDS = "selected_bands_";  // + subId
+    static final String KEY_NR_MODE = "nr_mode_sub_";   // + subId, slider position
+    private static final String KEY_MODE = "mode_";     // + subId
 
     public static final String MODE_OFF = "off";
     public static final String MODE_MANUAL = "manual";
     public static final String MODE_AUTO = "auto";
-
-    public static final String GOAL_SPEED = "speed";
-    public static final String GOAL_BALANCED = "balanced";
-    public static final String GOAL_COVERAGE = "coverage";
-    public static final String GOAL_BATTERY = "battery";
 
     static final int NR = AccessNetworkType.NGRAN;
     static final int LTE = AccessNetworkType.EUTRAN;
@@ -118,53 +117,39 @@ public final class BandPlan {
         return false;
     }
 
-    /** Below 1 GHz: reaches far and indoors. */
-    static boolean lowBand(int rat, int band) {
-        return rat == NR ? band == 28 || band == 5 || band == 8 || band == 20 || band == 71
-                : band == 5 || band == 8 || band == 20 || band == 28 || band == 12 || band == 13
-                        || band == 26 || band == 71;
-    }
-
-    /** TDD high bands: most capacity, weakest through walls. */
-    static boolean tddHigh(int rat, int band) {
-        return rat == NR ? band == 78 || band == 77 || band == 41 || band == 40
-                : band == 40 || band == 41 || band == 38;
-    }
-
-    /** The operator's bands that fit a goal. Empty when the operator is unknown. */
-    public static Set<String> seed(Operator op, String goal) {
+    /** The operator's bands. Empty when the operator is unknown. */
+    public static Set<String> seed(Operator op) {
         Set<String> out = new TreeSet<>();
-        if (op == null) {
-            return out;
-        }
-        for (int b : op.nr) {
-            boolean keep;
-            switch (goal) {
-                case GOAL_COVERAGE: keep = lowBand(NR, b); break;
-                case GOAL_BATTERY: keep = false; break;
-                default: keep = true;
-            }
-            if (keep) {
+        if (op != null) {
+            for (int b : op.nr) {
                 out.add(NR + ":" + b);
             }
-        }
-        for (int b : op.lte) {
-            boolean keep;
-            switch (goal) {
-                case GOAL_SPEED: keep = !lowBand(LTE, b); break;
-                case GOAL_COVERAGE: keep = !tddHigh(LTE, b); break;
-                case GOAL_BATTERY: keep = !tddHigh(LTE, b); break;
-                default: keep = true;
-            }
-            if (keep) {
+            for (int b : op.lte) {
                 out.add(LTE + ":" + b);
             }
         }
-        // Speed without any low band left still needs an anchor for calls: keep the lowest LTE.
-        if (!hasRat(out, LTE) && op.lte.length > 0) {
-            out.add(LTE + ":" + op.lte[0]);
-        }
         return out;
+    }
+
+    /**
+     * The band of an NR cell: what the modem says, else from the channel. Bands share spectrum
+     * (n78 lies inside n77), so there the operator's own band wins. 0 when unknown.
+     */
+    static int nrBand(CellIdentityNr cell, Operator op) {
+        int[] reported = cell.getBands();
+        return reported.length > 0 ? reported[0] : nrBand(cell.getNrarfcn(), op);
+    }
+
+    static int nrBand(int arfcn, Operator op) {
+        List<Integer> fits = BandCatalog.nrBands(arfcn);
+        if (op != null) {
+            for (int b : op.nr) {
+                if (fits.contains(b)) {
+                    return b;
+                }
+            }
+        }
+        return fits.contains(78) ? 78 : fits.isEmpty() ? 0 : fits.get(0);
     }
 
     private static final int WEAK_LTE = -115;  // dBm RSRP
@@ -174,12 +159,17 @@ public final class BandPlan {
     private static final double SLOW = 0.4;    // below 40 % of the best band at this hour
 
     /**
-     * Narrows a seed with what was measured in this area: drops bands with weak signal here and
-     * bands that are slow at this hour while another one is much faster. At least one 4G band
-     * always stays, for calls. {@code why} gets one line per dropped band (may be null).
+     * Fits a seed to what was measured in this area: adds 4G/5G bands seen here that the table
+     * lacks, drops bands with weak signal here and bands that are slow at this hour while another
+     * one is much faster. At least one 4G band always stays, for calls.
      */
-    static Set<String> refine(Set<String> seed, Map<String, BandStats.Band> stats, int hour,
-            List<String> why) {
+    static Set<String> refine(Set<String> table, Map<String, BandStats.Band> stats, int hour) {
+        Set<String> seed = new TreeSet<>(table);
+        for (Map.Entry<String, BandStats.Band> e : stats.entrySet()) {
+            if (e.getValue().n >= MIN_SIGNAL) {
+                seed.add(e.getKey());
+            }
+        }
         Set<String> out = new TreeSet<>(seed);
         long best = -1;
         for (String k : seed) {
@@ -196,10 +186,8 @@ public final class BandPlan {
             boolean nr = k.startsWith(NR + ":");
             if (b.n >= MIN_SIGNAL && b.rsrp() < (nr ? WEAK_NR : WEAK_LTE)) {
                 out.remove(k);
-                note(why, k, "weak here, " + b.rsrp() + " dBm");
             } else if (best > 0 && b.hourN[hour] >= MIN_HOUR && b.hourAvg(hour) < best * SLOW) {
                 out.remove(k);
-                note(why, k, "slow at this hour, " + b.hourAvg(hour) / 1000 + " Mbit/s");
             }
         }
         if (!hasRat(out, LTE)) {
@@ -224,13 +212,6 @@ public final class BandPlan {
         return out;
     }
 
-    private static void note(List<String> why, String band, String reason) {
-        if (why != null) {
-            String[] p = band.split(":");
-            why.add((Integer.parseInt(p[0]) == NR ? "n" : "B") + p[1] + ": " + reason);
-        }
-    }
-
     static boolean hasRat(Set<String> bands, int rat) {
         for (String k : bands) {
             if (k.startsWith(rat + ":")) {
@@ -240,7 +221,39 @@ public final class BandPlan {
         return false;
     }
 
-    /** RadioAccessSpecifiers for a band set (empty set = no lock). */
+    /** Bands per network type in one lock: the radio HAL refuses more. */
+    static final int MAX_BANDS = 8;
+
+    // Bands in use in most of the world / in North America, most used first.
+    private static final int[] WORLD_NR = { 78, 28, 1, 3, 8, 41, 5, 40 };
+    private static final int[] WORLD_LTE = { 3, 1, 40, 8, 5, 20, 28, 7 };
+    private static final int[] AMERICA_NR = { 41, 77, 71, 66, 25, 5, 2, 78 };
+    private static final int[] AMERICA_LTE = { 2, 66, 12, 71, 13, 5, 41, 4 };
+
+    /**
+     * What to send for "no lock". The modem takes an empty list but keeps the old lock, across a
+     * radio restart too; only naming other bands (or a reboot) frees it. So: the operator's bands,
+     * filled up with the common ones.
+     */
+    // ponytail: at most 8 bands per type until the next reboot; the reset dialog says so
+    static Set<String> unlocked(String mccMnc) {
+        boolean america = mccMnc != null && mccMnc.matches("(302|31[0-6]|334).*");
+        Operator op = operator(mccMnc);
+        Set<String> out = seed(op);
+        fill(out, NR, america ? AMERICA_NR : WORLD_NR, op == null ? 0 : op.nr.length);
+        fill(out, LTE, america ? AMERICA_LTE : WORLD_LTE, op == null ? 0 : op.lte.length);
+        return out;
+    }
+
+    private static void fill(Set<String> out, int rat, int[] bands, int have) {
+        for (int b : bands) {
+            if (have < MAX_BANDS && out.add(rat + ":" + b)) {
+                have++;
+            }
+        }
+    }
+
+    /** One RadioAccessSpecifier per network type: with two, the modem only keeps the last. */
     public static List<RadioAccessSpecifier> specifiers(Set<String> bands) {
         Map<Integer, List<Integer>> byRat = new java.util.TreeMap<>();
         for (String k : bands) {
@@ -250,23 +263,24 @@ public final class BandPlan {
         }
         List<RadioAccessSpecifier> out = new ArrayList<>();
         for (Map.Entry<Integer, List<Integer>> e : byRat.entrySet()) {
-            int[] arr = e.getValue().stream().mapToInt(Integer::intValue).toArray();
-            out.add(new RadioAccessSpecifier(e.getKey(), arr, null));
+            out.add(new RadioAccessSpecifier(e.getKey(), e.getValue().stream()
+                    .mapToInt(Integer::intValue).limit(MAX_BANDS).toArray(), null));
         }
         return out;
     }
 
     /**
-     * Applies a band set to a subscription; empty clears the lock. {@code done} gets whether the
+     * Applies a band set to a subscription; empty removes the lock. {@code done} gets whether the
      * modem accepted it (may be null).
      */
     public static void apply(Context context, int subId, Set<String> bands, Executor executor,
             Consumer<Boolean> done) {
         TelephonyManager tm = context.getSystemService(TelephonyManager.class)
                 .createForSubscriptionId(subId);
-        Log.i(TAG, "sub " + subId + " bands " + (bands.isEmpty() ? "all" : bands));
+        Set<String> send = bands.isEmpty() ? unlocked(tm.getSimOperator()) : bands;
+        Log.i(TAG, "sub " + subId + (bands.isEmpty() ? " no lock, bands " : " bands ") + send);
         try {
-            tm.setSystemSelectionChannels(specifiers(bands), executor, ok -> {
+            tm.setSystemSelectionChannels(specifiers(send), executor, ok -> {
                 if (!Boolean.TRUE.equals(ok)) {
                     Log.w(TAG, "modem rejected the band selection for sub " + subId);
                 }
@@ -289,66 +303,52 @@ public final class BandPlan {
     }
 
     public static String mode(Context c, int subId) {
-        return prefs(c).getString("mode_" + subId, MODE_OFF);
+        return prefs(c).getString(KEY_MODE + subId, MODE_OFF);
     }
 
-    public static String goal(Context c, int subId) {
-        return prefs(c).getString("goal_" + subId, GOAL_BALANCED);
+    static void setMode(Context c, int subId, String mode) {
+        prefs(c).edit().putString(KEY_MODE + subId, mode).apply();
     }
 
     public static Set<String> manualBands(Context c, int subId) {
-        return new TreeSet<>(prefs(c).getStringSet("bands_" + subId, new TreeSet<>()));
+        return new TreeSet<>(prefs(c).getStringSet(KEY_BANDS + subId, new TreeSet<>()));
     }
 
-    /** Network type: "all", "nr_lte" or "lte". */
-    public static String networkType(Context c, int subId) {
-        return prefs(c).getString("type_" + subId, "all");
+    // The state of SystemUI's 5G quick settings tile: 1 on, 0 off, unset until first used. SystemUI
+    // applies it to the data SIM again on every SIM event, so a choice made here has to go there too.
+    private static final String TILE_5G = "ax_5g_enabled";
+
+    /** Whether the 5G quick settings tile turned 5G off. */
+    static boolean tileBlocksNr(Context c) {
+        return Settings.Secure.getInt(c.getContentResolver(), TILE_5G, 1) == 0;
     }
 
-    /** 5G mode as a QtiNr value. */
-    public static int nrMode(Context c, int subId) {
-        return prefs(c).getInt("nr_" + subId, QtiNr.COMBINED);
-    }
-
-    static final List<String> TYPES = Arrays.asList("all", "nr_lte", "lte");
-
-    static long typeMask(String type) {
-        long lte = TelephonyManager.NETWORK_TYPE_BITMASK_LTE
-                | TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA;
-        long nr = TelephonyManager.NETWORK_TYPE_BITMASK_NR;
-        long legacy = TelephonyManager.NETWORK_TYPE_BITMASK_GSM
-                | TelephonyManager.NETWORK_TYPE_BITMASK_GPRS
-                | TelephonyManager.NETWORK_TYPE_BITMASK_EDGE
-                | TelephonyManager.NETWORK_TYPE_BITMASK_UMTS
-                | TelephonyManager.NETWORK_TYPE_BITMASK_HSDPA
-                | TelephonyManager.NETWORK_TYPE_BITMASK_HSUPA
-                | TelephonyManager.NETWORK_TYPE_BITMASK_HSPA
-                | TelephonyManager.NETWORK_TYPE_BITMASK_HSPAP;
-        switch (type) {
-            case "nr_lte": return nr | lte;
-            case "lte": return lte;
-            default: return nr | lte | legacy;
-        }
-    }
-
-    /**
-     * Network type (USER reason) and 5G mode, only those the user chose on this page: the USER
-     * reason is also Settings' "Preferred network type", which is left alone otherwise.
-     */
-    static void applyRadioSettings(Context context, int subId, int slotIndex) {
-        SharedPreferences p = prefs(context);
-        if (p.contains("type_" + subId)) {
-            try {
-                context.getSystemService(TelephonyManager.class).createForSubscriptionId(subId)
-                        .setAllowedNetworkTypesForReason(
-                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
-                                typeMask(networkType(context, subId)));
-            } catch (RuntimeException e) {
-                Log.w(TAG, "setAllowedNetworkTypesForReason failed", e);
+    /** Sets the allowed network types of a SIM, as Settings' "Preferred network type" does. */
+    static void setNetworkTypes(Context c, int subId, long mask) {
+        TelephonyManager tm = c.getSystemService(TelephonyManager.class)
+                .createForSubscriptionId(subId);
+        boolean nr = (mask & TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0;
+        if (subId == SubscriptionManager.getDefaultDataSubscriptionId()
+                && Settings.Secure.getInt(c.getContentResolver(), TILE_5G, -1) != -1) {
+            Settings.Secure.putInt(c.getContentResolver(), TILE_5G, nr ? 1 : 0);
+            if (nr) {
+                tm.setAllowedNetworkTypesForReason(
+                        TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER,
+                        tm.getAllowedNetworkTypesForReason(
+                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER)
+                                | TelephonyManager.NETWORK_TYPE_BITMASK_NR);
             }
         }
-        if (p.contains("nr_" + subId)) {
-            QtiNr.set(slotIndex, nrMode(context, subId));
+        tm.setAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
+                mask);
+    }
+
+    /** Sends the 5G mode (slider: 0 NSA only, 1 auto, 2 SA only) if the user ever chose one. */
+    static void applyNrMode(Context c, int subId, int slotIndex) {
+        SharedPreferences p = prefs(c);
+        if (p.contains(KEY_NR_MODE + subId)) {
+            int pos = p.getInt(KEY_NR_MODE + subId, 1);
+            QtiNr.set(slotIndex, pos == 0 ? QtiNr.NSA : pos == 2 ? QtiNr.SA : QtiNr.COMBINED);
         }
     }
 }

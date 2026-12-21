@@ -24,6 +24,7 @@ final class BandStats {
 
     private static final String PREFS = "band_stats";
     private static final int MAX_AREAS = 60;
+    private static final long MAX_AGE_MS = 7 * 24 * 3600_000L;
     /** Samples before an area counts as known. */
     static final int KNOWN_SAMPLES = 20;
 
@@ -35,6 +36,7 @@ final class BandStats {
         long tpSum;       // kbit/s
         final int[] hourN = new int[24];
         final long[] hourTp = new long[24];
+        long at;          // last sample, wall clock
 
         int rsrp() {
             return n == 0 ? Integer.MIN_VALUE : (int) (rsrpSum / n);
@@ -61,9 +63,16 @@ final class BandStats {
         }
     }
 
+    /** Bands measured here in the last days. Older ones are left out, so a dropped band is retried. */
     Map<String, Band> area(String area) {
-        Map<String, Band> m = mAreas.get(area);
-        return m != null ? m : new HashMap<>();
+        Map<String, Band> out = new HashMap<>();
+        long oldest = System.currentTimeMillis() - MAX_AGE_MS;
+        for (Map.Entry<String, Band> e : mAreas.getOrDefault(area, new HashMap<>()).entrySet()) {
+            if (e.getValue().at >= oldest) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
     }
 
     int samples(String area) {
@@ -77,8 +86,11 @@ final class BandStats {
     private Band band(String area, String band) {
         mSeen.put(area, System.currentTimeMillis());
         mDirty = true;
-        return mAreas.computeIfAbsent(area, a -> new HashMap<>())
-                .computeIfAbsent(band, k -> new Band());
+        Band b = mAreas.computeIfAbsent(area, a -> new HashMap<>())
+                .compute(band, (k, old) -> old == null
+                        || old.at < System.currentTimeMillis() - MAX_AGE_MS ? new Band() : old);
+        b.at = System.currentTimeMillis();
+        return b;
     }
 
     void addSignal(String area, String band, int rsrp) {
@@ -132,7 +144,7 @@ final class BandStats {
                 hn.put(b.hourN[h]);
                 ht.put(b.hourTp[h]);
             }
-            bs.put(e.getKey(), new JSONObject().put("n", b.n).put("rsrp", b.rsrpSum)
+            bs.put(e.getKey(), new JSONObject().put("n", b.n).put("at", b.at).put("rsrp", b.rsrpSum)
                     .put("tpN", b.tpN).put("tp", b.tpSum).put("hn", hn).put("ht", ht));
         }
         return o.put("bands", bs);
@@ -147,6 +159,7 @@ final class BandStats {
             JSONObject j = bs.getJSONObject(k);
             Band b = new Band();
             b.n = j.getInt("n");
+            b.at = j.optLong("at");
             b.rsrpSum = j.getLong("rsrp");
             b.tpN = j.getInt("tpN");
             b.tpSum = j.getLong("tp");

@@ -174,12 +174,16 @@ public class Smart5gService extends Service {
             TelephonyManager sub = tm.createForSubscriptionId(info.getSubscriptionId());
             long mask = sub.getAllowedNetworkTypesForReason(
                     TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER);
-            long wanted = allowed ? mask | TelephonyManager.NETWORK_TYPE_BITMASK_NR
+            // The modem leaves network types that a band lock does not name alone: a lock without
+            // 5G bands has to turn 5G off here.
+            boolean nr = allowed
+                    && !BandAuto.lockedWithoutNr(context, info.getSubscriptionId());
+            long wanted = nr ? mask | TelephonyManager.NETWORK_TYPE_BITMASK_NR
                     : mask & ~TelephonyManager.NETWORK_TYPE_BITMASK_NR;
             if (wanted != mask) {
                 sub.setAllowedNetworkTypesForReason(
                         TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER, wanted);
-                Log.i(TAG, "sub " + info.getSubscriptionId() + " NR " + (allowed ? "on" : "off"));
+                Log.i(TAG, "sub " + info.getSubscriptionId() + " NR " + (nr ? "on" : "off"));
             }
         }
     }
