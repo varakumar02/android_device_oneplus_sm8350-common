@@ -291,9 +291,9 @@
     <string name="smart_5g_title">Smart 5G</string>
     <string name="smart_5g_summary">Pause 5G when it only costs battery, by rules you choose</string>
     <string name="smart_5g_status">5G now</string>
-    <string name="smart_5g_status_off">Smart 5G is off: 5G is used whenever available</string>
     <string name="smart_5g_status_tile">5G is turned off by the 5G tile in quick settings. Tap that tile to use 5G again</string>
-    <string name="smart_5g_status_on">On: no rule applies right now</string>
+    <string name="smart_5g_status_connected">Connected to 5G (%1$s)</string>
+    <string name="smart_5g_status_allowed">Allowed, but not on 5G right now</string>
     <string name="smart_5g_status_paused">Paused: %1$s</string>
     <string name="smart_5g_rules">Pause 5G when</string>
     <string name="smart_5g_rule_wifi">On Wi-Fi</string>
@@ -305,7 +305,8 @@
     <string name="smart_5g_reason_wifi">on Wi-Fi</string>
     <string name="smart_5g_reason_screen">screen off, data idle</string>
     <string name="smart_5g_reason_saver">battery saver on</string>
-    <string name="smart_5g_log_on">5G back on</string>
+    <string name="smart_5g_log_on">5G allowed again</string>
+    <string name="smart_5g_log_connected">Connected to 5G after %1$d s</string>
     <string name="smart_5g_log_off">5G paused: %1$s</string>
     <string name="dual_wifi_title">Dual Wi-Fi</string>
     <string name="dual_wifi_summary">Keeps a second Wi-Fi connected as a backup. If your Wi-Fi stops working, apps move to the backup instead of mobile data.</string>

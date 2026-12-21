@@ -11,7 +11,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.hardware.display.DisplayManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -21,8 +20,14 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.telephony.CellIdentity;
+import android.telephony.CellIdentityNr;
+import android.telephony.DataSpecificRegistrationInfo;
+import android.telephony.NetworkRegistrationInfo;
+import android.telephony.ServiceState;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
 import android.util.Log;
@@ -51,8 +56,11 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * Telephony saves the pause, so it outlives this service: every start sends the current answer
  * again, also for a SIM that loads later (after a reboot).
  *
- * The screen state comes from a DisplayListener: SCREEN_ON/OFF broadcasts to this process are
- * deferred once the screen is off, which kept 5G paused for a while after unlocking.
+ * The screen state is read again on every decision, so no event that comes early or gets lost can
+ * leave 5G paused while the phone is in use.
+ *
+ * "Allowed" is not "connected": the page and the log tell the two apart. The modem normally moves to
+ * 5G in 1 to 2 s; when it stays on 4G although the cell offers 5G, it is asked again (mRetry).
  */
 public class Smart5gService extends Service {
 
@@ -67,6 +75,9 @@ public class Smart5gService extends Service {
     // ponytail: fixed thresholds over a 30 s sample; tune here if downloads still stay on LTE.
     private static final long IDLE_BYTES = 256 * 1024;      // below: idle
     private static final long BUSY_BYTES = 2 * 1024 * 1024; // above: a real download
+    private static final long RETRY_MS = 8_000;
+    private static final int MAX_RETRIES = 2;
+    private static final long GIVE_UP_MS = 5 * 60_000;      // no 5G cell here
     private static final int LOG_SIZE = 8;
 
     /** Why 5G is paused, or null while it is allowed. Read by the page. */
@@ -76,7 +87,7 @@ public class Smart5gService extends Service {
     private static final CopyOnWriteArraySet<Runnable> sListeners = new CopyOnWriteArraySet<>();
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
-    private DisplayManager.DisplayListener mDisplayListener;
+    private ScreenListener mScreen;
     private ConnectivityManager.NetworkCallback mDefaultCallback;
     private SubscriptionManager.OnSubscriptionsChangedListener mSubListener;
     private boolean mOnWifi;
@@ -84,6 +95,32 @@ public class Smart5gService extends Service {
     private boolean mDataBusy;
     private long mLastBytes;
     private Boolean mApplied;
+    private long mAllowedAt;   // 5G given back, not connected yet; 0 = not waiting
+    private int mRetries;
+    private TelephonyManager mWatched;
+    private int mWatchedSub = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    private final StateCallback mStateCallback = new StateCallback();
+
+    /** Still on 4G a while after 5G was given back: off and on again makes the modem search. */
+    private final Runnable mRetry = new Runnable() {
+        @Override
+        public void run() {
+            if (mAllowedAt == 0 || !Boolean.TRUE.equals(mApplied) || mWatched == null) {
+                return;
+            }
+            if (mWatched.getCallState() == TelephonyManager.CALL_STATE_IDLE
+                    && cellOffersNr(mWatched.getServiceState())) {
+                Log.i(TAG, "still on 4G, asking for 5G again");
+                mRetries++;
+                setNrAllowed(Smart5gService.this, false);
+                setNrAllowed(Smart5gService.this, true);
+            }
+            if (mRetries < MAX_RETRIES
+                    && SystemClock.elapsedRealtime() - mAllowedAt < GIVE_UP_MS) {
+                mHandler.postDelayed(this, RETRY_MS);
+            }
+        }
+    };
 
     private final BroadcastReceiver mSaverReceiver = new BroadcastReceiver() {
         @Override
@@ -192,24 +229,7 @@ public class Smart5gService extends Service {
     public void onCreate() {
         super.onCreate();
         sRunning = true;
-        PowerManager pm = getSystemService(PowerManager.class);
-
-        mDisplayListener = new DisplayManager.DisplayListener() {
-            @Override
-            public void onDisplayChanged(int displayId) {
-                onScreen(pm.isInteractive());
-            }
-
-            @Override
-            public void onDisplayAdded(int displayId) {
-            }
-
-            @Override
-            public void onDisplayRemoved(int displayId) {
-            }
-        };
-        getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener, mHandler);
-        onScreen(pm.isInteractive());
+        mScreen = new ScreenListener(this, mHandler, on -> evaluate());
 
         mDefaultCallback = new ConnectivityManager.NetworkCallback() {
             @Override
@@ -238,6 +258,7 @@ public class Smart5gService extends Service {
         mSubListener = new SubscriptionManager.OnSubscriptionsChangedListener() {
             @Override
             public void onSubscriptionsChanged() {
+                watchDataSim();
                 if (sRunning && mApplied != null) {
                     setNrAllowed(Smart5gService.this, mApplied);   // no-op when already so
                 }
@@ -245,10 +266,12 @@ public class Smart5gService extends Service {
         };
         getSystemService(SubscriptionManager.class)
                 .addOnSubscriptionsChangedListener(getMainExecutor(), mSubListener);
+        watchDataSim();
     }
 
-    private void onScreen(boolean on) {
-        if (on) {
+    /** Follows the screen: starts and stops the idle check. */
+    private void readScreen() {
+        if (mScreen.isOn()) {
             if (mScreenOffAt == 0) {
                 return;
             }
@@ -263,7 +286,67 @@ public class Smart5gService extends Service {
             mLastBytes = mobileBytes();
             mHandler.postDelayed(mSample, SCREEN_IDLE_MS);
         }
-        evaluate();
+    }
+
+    /** The 5G cell the data SIM is registered on, as "n78", or null when it is not on 5G. */
+    static String connectedBand(Context context) {
+        TelephonyManager tm = dataSim(context);
+        CellIdentity cell = tm == null ? null : BandAuto.servingCell(tm.getServiceState());
+        if (!(cell instanceof CellIdentityNr)) {
+            return null;
+        }
+        return "n" + BandPlan.nrBand((CellIdentityNr) cell,
+                BandPlan.operator(tm.getSimOperator()));
+    }
+
+    private static TelephonyManager dataSim(Context context) {
+        int sub = SubscriptionManager.getDefaultDataSubscriptionId();
+        return SubscriptionManager.isValidSubscriptionId(sub)
+                ? context.getSystemService(TelephonyManager.class).createForSubscriptionId(sub)
+                : null;
+    }
+
+    /** Whether the 4G cell in use says that 5G is there too. */
+    private static boolean cellOffersNr(ServiceState state) {
+        if (state != null) {
+            for (NetworkRegistrationInfo nri : state.getNetworkRegistrationInfoList()) {
+                DataSpecificRegistrationInfo data = nri.getDataSpecificInfo();
+                if (data != null && data.isNrAvailable) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Watches the SIM used for data; it can change while the service runs. */
+    private void watchDataSim() {
+        int sub = SubscriptionManager.getDefaultDataSubscriptionId();
+        if (sub == mWatchedSub) {
+            return;
+        }
+        if (mWatched != null) {
+            mWatched.unregisterTelephonyCallback(mStateCallback);
+        }
+        mWatchedSub = sub;
+        mWatched = dataSim(this);
+        if (mWatched != null) {
+            mWatched.registerTelephonyCallback(getMainExecutor(), mStateCallback);
+        }
+    }
+
+    private class StateCallback extends TelephonyCallback
+            implements TelephonyCallback.ServiceStateListener {
+        @Override
+        public void onServiceStateChanged(ServiceState state) {
+            if (mAllowedAt != 0 && BandAuto.servingCell(state) instanceof CellIdentityNr) {
+                addLog(getString(R.string.smart_5g_log_connected,
+                        (SystemClock.elapsedRealtime() - mAllowedAt + 500) / 1000));
+                mAllowedAt = 0;
+                mHandler.removeCallbacks(mRetry);
+            }
+            notifyListeners();
+        }
     }
 
     /** Decides from the current inputs; changes the modem only when the answer changes. */
@@ -271,6 +354,7 @@ public class Smart5gService extends Service {
         if (!sRunning) {
             return;   // a callback that was already queued when the service stopped
         }
+        readScreen();
         SharedPreferences p = prefs(this);
         String reason = null;
         if (mOnWifi && p.getBoolean(KEY_WIFI, true)) {
@@ -289,8 +373,15 @@ public class Smart5gService extends Service {
                 addLog(allowed ? getString(R.string.smart_5g_log_on)
                         : getString(R.string.smart_5g_log_off, reason));
             }
+            boolean back = allowed && mApplied != null;
             mApplied = allowed;
+            mHandler.removeCallbacks(mRetry);
             setNrAllowed(this, allowed);
+            mAllowedAt = back ? SystemClock.elapsedRealtime() : 0;
+            mRetries = 0;
+            if (back) {
+                mHandler.postDelayed(mRetry, RETRY_MS);
+            }
         }
         if (!Objects.equals(sReason, reason)) {
             sReason = reason;
@@ -317,8 +408,11 @@ public class Smart5gService extends Service {
 
     @Override
     public void onDestroy() {
-        mHandler.removeCallbacks(mSample);
-        getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
+        mHandler.removeCallbacksAndMessages(null);
+        if (mWatched != null) {
+            mWatched.unregisterTelephonyCallback(mStateCallback);
+        }
+        mScreen.stop();
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(mDefaultCallback);
         getSystemService(SubscriptionManager.class)
                 .removeOnSubscriptionsChangedListener(mSubListener);

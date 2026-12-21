@@ -11,7 +11,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.hardware.display.DisplayManager;
 import android.net.ConnectivityManager;
 import android.net.MacAddress;
 import android.net.Network;
@@ -195,7 +194,7 @@ public class DualWifi extends Service {
     private String mShownBackup;
     private boolean mShownOnBackup, mBaseline;
     private final Runnable mAnnounce = this::announce;
-    private DisplayManager.DisplayListener mDisplayListener;
+    private ScreenListener mScreen;
 
     private HandlerThread mProbeThread;
     private Handler mProbeHandler;
@@ -322,33 +321,18 @@ public class DualWifi extends Service {
         mOnDemand = prefs().getBoolean(KEY_ON_DEMAND, false);
 
         if (prefs().getBoolean(KEY_SAVE_LOCKED, false)) {
-            PowerManager pm = getSystemService(PowerManager.class);
-            mPaused = !pm.isInteractive();
-            mDisplayListener = new DisplayManager.DisplayListener() {
-                @Override
-                public void onDisplayChanged(int displayId) {
-                    boolean paused = !pm.isInteractive();
-                    if (paused == mPaused) {
-                        return;
-                    }
-                    mPaused = paused;
-                    if (mPaused && mBackup != null) {
-                        mQuiet = true;
-                    }
-                    syncRequests();
-                    update();
+            mScreen = new ScreenListener(this, mHandler, on -> {
+                if (on != mPaused) {
+                    return;
                 }
-
-                @Override
-                public void onDisplayAdded(int displayId) {
+                mPaused = !on;
+                if (mPaused && mBackup != null) {
+                    mQuiet = true;
                 }
-
-                @Override
-                public void onDisplayRemoved(int displayId) {
-                }
-            };
-            getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener,
-                    mHandler);
+                syncRequests();
+                update();
+            });
+            mPaused = !mScreen.isOn();
         }
         syncRequests();
 
@@ -862,8 +846,8 @@ public class DualWifi extends Service {
             cm.unregisterNetworkCallback(cb);
         }
         mBandCallbacks.clear();
-        if (mDisplayListener != null) {
-            getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
+        if (mScreen != null) {
+            mScreen.stop();
         }
         if (mProbeThread != null) {
             mProbeHandler.removeCallbacks(mProbe);

@@ -8,11 +8,9 @@ package org.lineageos.device.DeviceSettings.network;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.telephony.AccessNetworkConstants.AccessNetworkType;
 import android.telephony.CellIdentity;
 import android.telephony.CellIdentityLte;
@@ -87,7 +85,7 @@ public class BandAuto extends Service {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Map<Integer, Sub> mSubs = new HashMap<>();
     private SubscriptionManager.OnSubscriptionsChangedListener mSubListener;
-    private DisplayManager.DisplayListener mDisplayListener;
+    private ScreenListener mScreen;
     private boolean mInteractive = true;
     private BandStats mStats;
     private final Runnable mSave = new Runnable() {
@@ -135,30 +133,15 @@ public class BandAuto extends Service {
         super.onCreate();
         mStats = new BandStats(this);
         mHandler.postDelayed(mSave, SAVE_MS);
-        PowerManager pm = getSystemService(PowerManager.class);
-        mInteractive = pm.isInteractive();
-        mDisplayListener = new DisplayManager.DisplayListener() {
-            @Override
-            public void onDisplayChanged(int displayId) {
-                boolean on = pm.isInteractive();
-                if (on != mInteractive) {
-                    mInteractive = on;
-                    if (!on) {
-                        updateAll();   // pending Auto changes go in now
-                    }
+        mScreen = new ScreenListener(this, mHandler, on -> {
+            if (on != mInteractive) {
+                mInteractive = on;
+                if (!on) {
+                    updateAll();   // pending Auto changes go in now
                 }
             }
-
-            @Override
-            public void onDisplayAdded(int displayId) {
-            }
-
-            @Override
-            public void onDisplayRemoved(int displayId) {
-            }
-        };
-        getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener,
-                mHandler);
+        });
+        mInteractive = mScreen.isOn();
         mSubListener = new SubscriptionManager.OnSubscriptionsChangedListener() {
             @Override
             public void onSubscriptionsChanged() {
@@ -290,7 +273,7 @@ public class BandAuto extends Service {
     }
 
     /** The 4G/5G cell the SIM is registered on, or null. */
-    private static CellIdentity servingCell(ServiceState state) {
+    static CellIdentity servingCell(ServiceState state) {
         if (state == null) {
             return null;
         }
@@ -452,7 +435,7 @@ public class BandAuto extends Service {
         mSubs.clear();
         getSystemService(SubscriptionManager.class).removeOnSubscriptionsChangedListener(
                 mSubListener);
-        getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
+        mScreen.stop();
         super.onDestroy();
     }
 

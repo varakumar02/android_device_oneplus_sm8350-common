@@ -60,14 +60,15 @@ public class Smart5gFragment extends PreferenceFragmentCompat {
 
     private void refresh() {
         String reason = Smart5gService.reason();
+        String band = Smart5gService.connectedBand(requireContext());
         if (BandPlan.tileBlocksNr(requireContext())) {
             mStatus.setSummary(R.string.smart_5g_status_tile);
-        } else if (!Smart5gService.running()) {
-            mStatus.setSummary(R.string.smart_5g_status_off);
-        } else if (reason == null) {
-            mStatus.setSummary(R.string.smart_5g_status_on);
-        } else {
+        } else if (reason != null) {
             mStatus.setSummary(getString(R.string.smart_5g_status_paused, reason));
+        } else if (band != null) {
+            mStatus.setSummary(getString(R.string.smart_5g_status_connected, band));
+        } else {
+            mStatus.setSummary(R.string.smart_5g_status_allowed);
         }
         List<String> log = Smart5gService.log();
         mLog.setSummary(log.isEmpty() ? getString(R.string.dual_wifi_activity_empty)
