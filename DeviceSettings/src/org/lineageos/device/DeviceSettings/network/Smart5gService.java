@@ -48,6 +48,9 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * - screen off and mobile data idle: screen off for a minute with little mobile traffic. A real
  *   download while the screen is off brings 5G back; background pings do not.
  *
+ * Telephony saves the pause, so it outlives this service: every start sends the current answer
+ * again, also for a SIM that loads later (after a reboot).
+ *
  * The screen state comes from a DisplayListener: SCREEN_ON/OFF broadcasts to this process are
  * deferred once the screen is off, which kept 5G paused for a while after unlocking.
  */
@@ -75,7 +78,7 @@ public class Smart5gService extends Service {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private DisplayManager.DisplayListener mDisplayListener;
     private ConnectivityManager.NetworkCallback mDefaultCallback;
-    private boolean mSaverRule;
+    private SubscriptionManager.OnSubscriptionsChangedListener mSubListener;
     private boolean mOnWifi;
     private long mScreenOffAt;
     private boolean mDataBusy;
@@ -136,13 +139,13 @@ public class Smart5gService extends Service {
         sListeners.remove(r);
     }
 
-    /** Starts, restarts (rules changed) or stops the service to match the settings. */
+    /** Starts the service, makes it re-read the rules, or stops it, to match the settings. */
     public static void sync(Context context) {
         Intent intent = new Intent(context, Smart5gService.class);
-        context.stopService(intent);
         if (isEnabled(context)) {
             context.startService(intent);
         } else {
+            context.stopService(intent);
             setNrAllowed(context, true);
         }
     }
@@ -153,6 +156,11 @@ public class Smart5gService extends Service {
 
     private static long mobileBytes() {
         return TrafficStats.getMobileRxBytes() + TrafficStats.getMobileTxBytes();
+    }
+
+    /** Sends the current answer again, after a band lock changed. */
+    static void refresh(Context context) {
+        setNrAllowed(context, sReason == null);
     }
 
     static void setNrAllowed(Context context, boolean allowed) {
@@ -180,53 +188,59 @@ public class Smart5gService extends Service {
     public void onCreate() {
         super.onCreate();
         sRunning = true;
-        SharedPreferences p = prefs(this);
         PowerManager pm = getSystemService(PowerManager.class);
-        mSaverRule = p.getBoolean(KEY_SAVER, true);
 
-        if (p.getBoolean(KEY_SCREEN, true)) {
-            mDisplayListener = new DisplayManager.DisplayListener() {
-                @Override
-                public void onDisplayChanged(int displayId) {
-                    onScreen(pm.isInteractive());
-                }
+        mDisplayListener = new DisplayManager.DisplayListener() {
+            @Override
+            public void onDisplayChanged(int displayId) {
+                onScreen(pm.isInteractive());
+            }
 
-                @Override
-                public void onDisplayAdded(int displayId) {
-                }
+            @Override
+            public void onDisplayAdded(int displayId) {
+            }
 
-                @Override
-                public void onDisplayRemoved(int displayId) {
-                }
-            };
-            getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener,
-                    mHandler);
-            onScreen(pm.isInteractive());
-        }
-        if (p.getBoolean(KEY_WIFI, true)) {
-            mDefaultCallback = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    mOnWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-                    evaluate();
-                }
+            @Override
+            public void onDisplayRemoved(int displayId) {
+            }
+        };
+        getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener, mHandler);
+        onScreen(pm.isInteractive());
 
-                @Override
-                public void onLost(Network network) {
-                    mOnWifi = false;
-                    evaluate();
+        mDefaultCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                mOnWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                evaluate();
+            }
+
+            @Override
+            public void onLost(Network network) {
+                mOnWifi = false;
+                evaluate();
+            }
+        };
+        getSystemService(ConnectivityManager.class)
+                .registerDefaultNetworkCallback(mDefaultCallback, mHandler);
+        // the callback comes later; know it now, so 5G is not turned on for a moment
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        mOnWifi = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        registerReceiver(mSaverReceiver,
+                new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), null, mHandler,
+                Context.RECEIVER_NOT_EXPORTED);
+        mSubListener = new SubscriptionManager.OnSubscriptionsChangedListener() {
+            @Override
+            public void onSubscriptionsChanged() {
+                if (sRunning && mApplied != null) {
+                    setNrAllowed(Smart5gService.this, mApplied);   // no-op when already so
                 }
-            };
-            getSystemService(ConnectivityManager.class)
-                    .registerDefaultNetworkCallback(mDefaultCallback, mHandler);
-        }
-        if (mSaverRule) {
-            registerReceiver(mSaverReceiver,
-                    new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), null, mHandler,
-                    Context.RECEIVER_NOT_EXPORTED);
-        }
-        evaluate();
+            }
+        };
+        getSystemService(SubscriptionManager.class)
+                .addOnSubscriptionsChangedListener(getMainExecutor(), mSubListener);
     }
 
     private void onScreen(boolean on) {
@@ -250,12 +264,17 @@ public class Smart5gService extends Service {
 
     /** Decides from the current inputs; changes the modem only when the answer changes. */
     private void evaluate() {
+        if (!sRunning) {
+            return;   // a callback that was already queued when the service stopped
+        }
+        SharedPreferences p = prefs(this);
         String reason = null;
-        if (mOnWifi) {
+        if (mOnWifi && p.getBoolean(KEY_WIFI, true)) {
             reason = getString(R.string.smart_5g_reason_wifi);
-        } else if (mSaverRule && getSystemService(PowerManager.class).isPowerSaveMode()) {
+        } else if (p.getBoolean(KEY_SAVER, true)
+                && getSystemService(PowerManager.class).isPowerSaveMode()) {
             reason = getString(R.string.smart_5g_reason_saver);
-        } else if (mScreenOffAt != 0 && !mDataBusy
+        } else if (p.getBoolean(KEY_SCREEN, true) && mScreenOffAt != 0 && !mDataBusy
                 && SystemClock.elapsedRealtime() - mScreenOffAt >= SCREEN_IDLE_MS) {
             reason = getString(R.string.smart_5g_reason_screen);
         }
@@ -295,24 +314,22 @@ public class Smart5gService extends Service {
     @Override
     public void onDestroy() {
         mHandler.removeCallbacks(mSample);
-        if (mDisplayListener != null) {
-            getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
-        }
-        if (mDefaultCallback != null) {
-            getSystemService(ConnectivityManager.class).unregisterNetworkCallback(mDefaultCallback);
-        }
-        if (mSaverRule) {
-            unregisterReceiver(mSaverReceiver);
-        }
-        setNrAllowed(this, true);
+        getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(mDefaultCallback);
+        getSystemService(SubscriptionManager.class)
+                .removeOnSubscriptionsChangedListener(mSubListener);
+        unregisterReceiver(mSaverReceiver);
         sRunning = false;
         sReason = null;
+        refresh(this);
         notifyListeners();
         super.onDestroy();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        evaluate();   // the rules may have changed
+        notifyListeners();
         return START_STICKY;
     }
 
