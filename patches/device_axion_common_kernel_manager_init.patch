@@ -48,10 +48,10 @@ index 0000000..d55a560
 +}
 diff --git a/config/zram/ax_zram_setup.cpp b/config/zram/ax_zram_setup.cpp
 new file mode 100644
-index 0000000..0ded469
+index 0000000..fabfc7d
 --- /dev/null
 +++ b/config/zram/ax_zram_setup.cpp
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,215 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -231,8 +231,11 @@ index 0000000..0ded469
 +    const std::string algorithms = Read(sys + "/comp_algorithm");
 +    const Setup before = {Selected(algorithms), strtoull(Read(sys + "/disksize").c_str(), nullptr, 10)};
 +    if (before.algorithm.empty() || before.bytes == 0) return 0;
-+    __system_property_set(kDefaultAlgorithmProp, before.algorithm.c_str());
-+    __system_property_set(kDefaultSizeProp, std::to_string(before.bytes / kBytesPerMib).c_str());
++    // Only the first run sees them: a restart of the framework starts this again
++    if (GetProp(kDefaultAlgorithmProp).empty()) {
++        __system_property_set(kDefaultAlgorithmProp, before.algorithm.c_str());
++        __system_property_set(kDefaultSizeProp, std::to_string(before.bytes / kBytesPerMib).c_str());
++    }
 +
 +    Setup wanted = before;
 +    const std::string algorithm = GetProp(kAlgorithmProp);
@@ -282,10 +285,10 @@ index 0000000..cceba02
 +    start ax_zram_setup
 diff --git a/init/init.axion.kernel_manager.rc b/init/init.axion.kernel_manager.rc
 new file mode 100644
-index 0000000..3031dde
+index 0000000..f1298f3
 --- /dev/null
 +++ b/init/init.axion.kernel_manager.rc
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,20 @@
 +# Writes the root-owned nodes of the Kernel Manager (AxKernelInitWriter). Only system_server may set
 +# these properties. Shipped on system_ext: vendor_init cannot read them.
 +
@@ -303,6 +306,8 @@ index 0000000..3031dde
 +
 +on property:sys.ax_km.apply=swappiness
 +    write /proc/sys/vm/swappiness ${sys.ax_km.value}
++    # The memory manager goes back to this after a game or the camera
++    setprop sys.ax_km.swappiness ${sys.ax_km.value}
 +    setprop sys.ax_km.apply done
 diff --git a/sepolicy/private/ax_kernel_manager.te b/sepolicy/private/ax_kernel_manager.te
 index 383f413..c641205 100644

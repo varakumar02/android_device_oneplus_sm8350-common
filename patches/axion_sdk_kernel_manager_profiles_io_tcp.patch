@@ -679,7 +679,7 @@ index 0000000..bff8bf1
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-index 479c410..b36daf8 100644
+index 479c410..ca634fc 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 @@ -14,21 +14,25 @@
@@ -744,7 +744,7 @@ index 479c410..b36daf8 100644
  
      public static synchronized AxKernelManagerService getInstance(Context context) {
          if (sInstance == null) {
-@@ -77,21 +88,51 @@ public final class AxKernelManagerService {
+@@ -77,21 +88,55 @@ public final class AxKernelManagerService {
      }
  
      public AxKernelManagerService(Context context) {
@@ -779,6 +779,10 @@ index 479c410..b36daf8 100644
 +     */
 +    private void onBootScriptsDone() {
          synchronized (mLock) {
++            // zram is often set up by those scripts, so it was not there yet at systemReady
++            ArrayList<KernelControlNode> found = new ArrayList<>();
++            AxKernelConfigLoader.load(found, new AxKernelMetricsReader.Config());
++            for (KernelControlNode control : found) mControls.putIfAbsent(control.id, control);
              for (KernelControlNode control : mControls.values()) {
 -                registerObserverForControl(control);
 +                if (!control.isNamed()) continue;
@@ -799,7 +803,7 @@ index 479c410..b36daf8 100644
      }
  
      public List<AxKernelControl> getControls() {
-@@ -100,6 +141,11 @@ public final class AxKernelManagerService {
+@@ -100,6 +145,11 @@ public final class AxKernelManagerService {
          for (KernelControlNode control : controls) {
              AxKernelControl snapshot = control.snapshot(mResolver);
              if (snapshot != null) snapshots.add(snapshot);
@@ -811,7 +815,7 @@ index 479c410..b36daf8 100644
          }
          return snapshots;
      }
-@@ -111,7 +157,8 @@ public final class AxKernelManagerService {
+@@ -111,7 +161,8 @@ public final class AxKernelManagerService {
              synchronized (mLock) {
                  KernelControlNode control = mControls.get(id);
                  if (control == null) return false;
@@ -821,7 +825,7 @@ index 479c410..b36daf8 100644
                  return true;
              }
          } finally {
-@@ -128,63 +175,110 @@ public final class AxKernelManagerService {
+@@ -128,63 +179,110 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -976,7 +980,7 @@ index 479c410..b36daf8 100644
                      && TextUtils.equals(other.group, control.group)) {
                  return other;
              }
-@@ -208,38 +302,14 @@ public final class AxKernelManagerService {
+@@ -208,38 +306,14 @@ public final class AxKernelManagerService {
          AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
          AxKernelConfigLoader.load(controls, metricsConfig);
          mControls.clear();
@@ -1015,7 +1019,7 @@ index 479c410..b36daf8 100644
      private void notifyPowerManager(KernelControlNode control, int value, boolean isOverride) {
          if (control == null || TextUtils.isEmpty(control.path)) return;
          PowerManagerInternal pmi = LocalServices.getService(PowerManagerInternal.class);
-@@ -279,12 +349,6 @@ public final class AxKernelManagerService {
+@@ -279,12 +353,6 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -1028,7 +1032,7 @@ index 479c410..b36daf8 100644
      private ArrayList<KernelControlNode> getControlsList() {
          long token = Binder.clearCallingIdentity();
          try {
-@@ -301,7 +365,7 @@ public final class AxKernelManagerService {
+@@ -301,7 +369,7 @@ public final class AxKernelManagerService {
      }
  
      private void publishMetadata(ArrayList<KernelControlNode> controls) {
@@ -1037,7 +1041,7 @@ index 479c410..b36daf8 100644
          int[] gpuFreqs = null;
          for (KernelControlNode control : controls) {
              if (control.type == AxKernelControl.TYPE_CPU_MIN_FREQ) {
-@@ -311,11 +375,12 @@ public final class AxKernelManagerService {
+@@ -311,11 +379,12 @@ public final class AxKernelManagerService {
              }
          }
          Settings.Secure.putIntForUser(mResolver, SETTING_CPU_CLUSTER_COUNT, cpuFreqs.size(), UserHandle.USER_CURRENT);
@@ -1052,7 +1056,7 @@ index 479c410..b36daf8 100644
          }
          if (gpuFreqs != null) {
              Settings.Secure.putStringForUser(mResolver, SETTING_GPU_FREQS, join(gpuFreqs), UserHandle.USER_CURRENT);
-@@ -351,16 +416,11 @@ public final class AxKernelManagerService {
+@@ -351,16 +420,11 @@ public final class AxKernelManagerService {
  
          @Override
          public void onChange(boolean selfChange, Uri uri) {
@@ -1219,3 +1223,45 @@ index de030f9..dd0a445 100644
          for (int i = 0; i < writeValues.length && i < availableValues.length; i++) {
              if (writeValues[i].equals(val)) return availableValues[i];
          }
+diff --git a/ax_memory_server/src/com/android/server/am/AxMemoryManager.java b/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
+index 63580d0..00fc528 100644
+--- a/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
++++ b/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
+@@ -50,6 +50,8 @@ public class AxMemoryManager implements IAxMemoryManager {
+     private static final String PROP_PRELOAD_FORCE_READ = "persist.sys.ax_mem.preload";
+     private static final String PROP_PRELOAD_MASK = "persist.sys.ax_mem.preload_mask";
+     private static final String PROP_SWAPPINESS = "persist.sys.ax_mem.swappiness";
++    // What the user picked in the Kernel Manager
++    private static final String PROP_USER_SWAPPINESS = "sys.ax_km.swappiness";
+     private static final String PROP_BOOST_CAMERA = "persist.sys.ax_mem.boost_camera";
+     private static final String PROP_CAMERA_PKG_OVERRIDE = "persist.sys.ax_mem.camera_pkg";
+     private static final String PROP_LOW_ADJ = "persist.sys.ax_mem.low_adj";
+@@ -842,12 +844,16 @@ public class AxMemoryManager implements IAxMemoryManager {
+         }
+     }
+ 
++    private int defaultSwappiness() {
++        return SystemProperties.getInt(PROP_USER_SWAPPINESS, this.mDefaultSwappiness);
++    }
++
+     private void applySwappinessTuning() {
+         if (!this.mEnableTuneSwappiness) {
+             return;
+         }
+ 
+-        int targetSwappiness = this.mAppSwappinessMap.getOrDefault(this.mCurForegroundPackage, this.mDefaultSwappiness);
++        int targetSwappiness = this.mAppSwappinessMap.getOrDefault(this.mCurForegroundPackage, defaultSwappiness());
+         if (targetSwappiness != this.mCurSwappiness) {
+             SystemProperties.set(PROP_SWAPPINESS, Integer.toString(targetSwappiness));
+             this.mCurSwappiness = targetSwappiness;
+@@ -1179,8 +1185,8 @@ public class AxMemoryManager implements IAxMemoryManager {
+             this.mIsHighPressureScene = false;
+             this.mActiveGamePackage = "";
+             if (this.mEnableTuneSwappiness) {
+-                SystemProperties.set(PROP_SWAPPINESS, Integer.toString(this.mDefaultSwappiness));
+-                this.mCurSwappiness = this.mDefaultSwappiness;
++                SystemProperties.set(PROP_SWAPPINESS, Integer.toString(defaultSwappiness()));
++                this.mCurSwappiness = defaultSwappiness();
+             }
+             setExtraFreeFactor(EXTRA_FREE_FACTOR_DEFAULT);
+             ProcessList.setCameraTop(0);

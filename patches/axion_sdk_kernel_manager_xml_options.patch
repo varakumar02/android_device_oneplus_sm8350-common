@@ -241,19 +241,19 @@ index bff8bf1..e3e968c 100644
              out.add(new AxKernelControl(id, file.getName(), AxKernelControl.TYPE_IO_TUNABLE, 0, 0,
                      null, null, text, mDefaults.get(id)));
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-index b36daf8..e1fb240 100644
+index ca634fc..a8a9663 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-@@ -118,7 +118,7 @@ public final class AxKernelManagerService {
-     private void onBootScriptsDone() {
-         synchronized (mLock) {
+@@ -122,7 +122,7 @@ public final class AxKernelManagerService {
+             AxKernelConfigLoader.load(found, new AxKernelMetricsReader.Config());
+             for (KernelControlNode control : found) mControls.putIfAbsent(control.id, control);
              for (KernelControlNode control : mControls.values()) {
 -                if (!control.isNamed()) continue;
 +                if (!control.isNamed() || control.configDefault) continue;
                  if (control.isBootOnly()) {
                      // ax_zram_setup tells what was there before it changed anything
                      int before = control.valueOf(SystemProperties.get(PROP_BOOT_DEFAULT
-@@ -219,7 +219,8 @@ public final class AxKernelManagerService {
+@@ -223,7 +223,8 @@ public final class AxKernelManagerService {
                  int value = control.type == AxKernelControl.TYPE_CPU_GOVERNOR
                          ? governorFor(control) : control.getSavedValue(mResolver);
                  // Leave a node alone that nobody changed: boot scripts may still set it
@@ -263,7 +263,7 @@ index b36daf8..e1fb240 100644
                  if (touched && control.readValue() != value) tryWrite(control, value);
                  if (control.type == AxKernelControl.TYPE_IO_SCHEDULER) {
                      mIoTunables.apply(control, mResolver);
-@@ -232,7 +233,8 @@ public final class AxKernelManagerService {
+@@ -236,7 +237,8 @@ public final class AxKernelManagerService {
      private void keepForBoot(KernelControlNode control) {
          String saved = Settings.Secure.getStringForUser(mResolver, control.id,
                  UserHandle.USER_CURRENT);
@@ -273,7 +273,7 @@ index b36daf8..e1fb240 100644
          String property = PROP_NEXT_BOOT + control.id.substring(SETTING_PREFIX.length());
          if (!value.equals(SystemProperties.get(property))) SystemProperties.set(property, value);
      }
-@@ -300,7 +302,7 @@ public final class AxKernelManagerService {
+@@ -304,7 +306,7 @@ public final class AxKernelManagerService {
      private void refreshControlsLocked() {
          ArrayList<KernelControlNode> controls = new ArrayList<>();
          AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
