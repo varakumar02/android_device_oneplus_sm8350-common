@@ -1,8 +1,8 @@
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 10aa988..f7e67b8 100644
+index 10aa988..1725d1b 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,43 @@
+@@ -399,7 +399,42 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
@@ -21,7 +21,6 @@ index 10aa988..f7e67b8 100644
 +    <string name="kernel_gpu_limits">GPU limits</string>
 +    <string name="kernel_cpu_limits_switch">Custom CPU speed</string>
 +    <string name="kernel_gpu_limits_switch">Custom GPU speed</string>
-+    <string name="kernel_limits_summary">Off: default speed</string>
 +    <string name="kernel_storage_network">Storage and network</string>
 +    <string name="kernel_io_scheduler">I/O scheduler</string>
 +    <string name="kernel_tcp_congestion">TCP congestion control</string>
@@ -48,7 +47,7 @@ index 10aa988..f7e67b8 100644
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index c61fd91..bee3bcf 100644
+index c61fd91..96371cf 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 @@ -16,8 +16,8 @@
@@ -62,7 +61,7 @@ index c61fd91..bee3bcf 100644
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -30,461 +30,352 @@ import androidx.compose.foundation.layout.padding
+@@ -30,461 +30,351 @@ import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.windowInsetsPadding
  import androidx.compose.foundation.rememberScrollState
  import androidx.compose.foundation.verticalScroll
@@ -725,7 +724,6 @@ index c61fd91..bee3bcf 100644
 -                onCommit = { setKernelControl(kernelManager, maxControl, it, onKernelControlsChanged) },
 +            SwitchPreference(
 +                title = switchTitle,
-+                summary = stringResource(R.string.kernel_limits_summary),
 +                checked = on,
 +                onCheckedChange = { state.save(setting, if (it) null else "0") },
              )
