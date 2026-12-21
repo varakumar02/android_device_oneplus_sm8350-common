@@ -45,6 +45,8 @@
     <string name="dock_title">File Dock</string>
     <string name="dock_enable">File Dock</string>
     <string name="dock_enable_summary">A handle on the screen edge: drop images, text or links on it to keep them, tap it to use them again</string>
+    <string name="dock_how_to">How to use it</string>
+    <string name="dock_how_to_summary">Save: in another app, hold an image or selected text until it lifts, drag it to the handle without letting go, and drop it there. Apps without drag and drop will not work.\n\nUse: tap the handle. Tap an image or link to open it, tap text to copy it, or hold a row and drag it into another app. Swipe a row away to delete it.\n\nThe handle can be dragged to another place on the edge.</string>
     <string name="dock_empty_hint">Drop images, text or links on the handle to save them here</string>
     <string name="dock_empty_title">Nothing saved yet</string>
     <string name="dock_item_image">Image</string>
