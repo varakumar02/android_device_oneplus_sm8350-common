@@ -193,13 +193,6 @@
             android:title="@string/dock_auto_fade" />
 
         <Preference
-            android:key="dock_how_to"
-            android:persistent="false"
-            android:selectable="false"
-            android:summary="@string/dock_how_to_summary"
-            android:title="@string/dock_how_to" />
-
-        <Preference
             android:key="dock_clear_storage"
             android:dependency="dock_sidebar_enable"
             android:persistent="false"
