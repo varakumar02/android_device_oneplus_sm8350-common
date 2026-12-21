@@ -1,0 +1,267 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 82720a8..e0ac322 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -45,6 +45,7 @@
+                 <action android:name="com.android.axion.axionparts.action.MULTITASKING" />
+                 <action android:name="com.android.axion.axionparts.action.DUAL_APPS" />
+                 <action android:name="com.android.axion.axionparts.action.KERNEL_MANAGER" />
++                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                 <action android:name="com.android.axion.axionparts.action.RAM_PLUS" />
+                 <action android:name="com.android.axion.axionparts.ACTION_APP_OPTIMIZATION" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -63,6 +64,17 @@
+             </intent-filter>
+         </provider>
+         
++        <service
++            android:name=".tiles.KernelProfileTileService"
++            android:exported="true"
++            android:icon="@drawable/ic_qs_kernel_profile"
++            android:label="@string/qs_tile_kernel_profile"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
++
+         <service
+             android:name=".tiles.PcModeTileService"
+             android:exported="true"
+diff --git a/res/drawable/ic_qs_kernel_profile.xml b/res/drawable/ic_qs_kernel_profile.xml
+new file mode 100644
+index 0000000..f562b68
+--- /dev/null
++++ b/res/drawable/ic_qs_kernel_profile.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright 2026 AxionOS
++     SPDX-License-Identifier: Apache-2.0
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
++</vector>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 00e93f0..9fa9605 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -490,6 +490,7 @@
+     <string name="mhz_format">%1$d MHz</string>
+     
+     <!-- Quick Settings Tile -->
++    <string name="qs_tile_kernel_profile">Kernel profile</string>
+     <string name="qs_tile_pc_mode">PC Mode</string>
+     <string name="qs_tile_on">On</string>
+     <string name="qs_tile_off">Off</string>
+diff --git a/src/com/android/axion/axionparts/DashboardActivity.kt b/src/com/android/axion/axionparts/DashboardActivity.kt
+index f16e539..c988776 100644
+--- a/src/com/android/axion/axionparts/DashboardActivity.kt
++++ b/src/com/android/axion/axionparts/DashboardActivity.kt
+@@ -16,7 +16,10 @@
+ 
+ package com.android.axion.axionparts
+ 
++import android.content.ComponentName
++import android.content.Intent
+ import android.os.Bundle
++import android.service.quicksettings.TileService
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+ import androidx.activity.enableEdgeToEdge
+@@ -24,12 +27,24 @@ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.ui.Modifier
++import com.android.axion.axionparts.tiles.KernelProfileTileService
++import com.android.axion.axionparts.tiles.PcModeTileService
+ import com.android.axion.axionparts.ui.DashboardScreen
+ import com.android.axion.axionparts.ui.theme.AxionPartsTheme
+ import com.google.android.material.color.DynamicColors
+ 
+ class DashboardActivity : ComponentActivity() {
+ 
++    /** The page of the quick settings tile that was held. */
++    private fun tileScreen(): String? {
++        val tile = intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName::class.java)
++        return when (tile?.className) {
++            KernelProfileTileService::class.java.name -> "kernel_manager"
++            PcModeTileService::class.java.name -> "pcmode"
++            else -> null
++        }
++    }
++
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         DynamicColors.applyToActivityIfAvailable(this)
+@@ -56,6 +71,7 @@ class DashboardActivity : ComponentActivity() {
+             "com.android.axion.axionparts.action.KERNEL_MANAGER" -> "kernel_manager"
+             "com.android.axion.axionparts.action.RAM_PLUS" -> "ram_plus"
+             "com.android.axion.axionparts.ACTION_APP_OPTIMIZATION" -> "app_optimization"
++            TileService.ACTION_QS_TILE_PREFERENCES -> tileScreen()
+             else -> null
+         }
+ 
+diff --git a/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
+new file mode 100644
+index 0000000..da10a90
+--- /dev/null
++++ b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
+@@ -0,0 +1,101 @@
++/*
++ * Copyright 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.axion.axionparts.tiles
++
++import android.database.ContentObserver
++import android.os.Handler
++import android.os.Looper
++import android.provider.Settings
++import android.service.quicksettings.Tile
++import android.service.quicksettings.TileService
++import com.android.axion.axionparts.ui.screens.kernel.KernelManagerState
++import com.android.axion.axionparts.ui.screens.kernel.defaultProfile
++import com.android.axion.axionparts.ui.screens.kernel.profileName
++import com.android.axion.axionparts.ui.screens.kernel.profiles
++import com.android.axion.axionparts.ui.screens.kernel.shownProfile
++import com.android.internal.kernel.AxKernelManager
++import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.launch
++
++/** Shows the Kernel Manager profile; a tap goes to the next one the device has. */
++class KernelProfileTileService : TileService() {
++
++    private val state by lazy { KernelManagerState(contentResolver) }
++    private val scope = MainScope()
++
++    private val observer =
++        object : ContentObserver(Handler(Looper.getMainLooper())) {
++            override fun onChange(selfChange: Boolean) {
++                refresh()
++            }
++        }
++
++    override fun onStartListening() {
++        contentResolver.registerContentObserver(
++            Settings.Secure.getUriFor(AxKernelManager.SETTING_PROFILE),
++            false,
++            observer,
++        )
++        refresh()
++    }
++
++    override fun onStopListening() {
++        contentResolver.unregisterContentObserver(observer)
++    }
++
++    override fun onDestroy() {
++        scope.cancel()
++        super.onDestroy()
++    }
++
++    override fun onClick() {
++        // The tile may be unbound right after the tap, and a tap can come before the first refresh
++        scope.launch(NonCancellable) {
++            state.refresh()
++            if (state.governors.isNotEmpty()) {
++                val profiles = state.profiles() + AxKernelManager.PROFILE_CUSTOM
++                val next = profiles[(profiles.indexOf(state.shownProfile()) + 1) % profiles.size]
++                state.save(AxKernelManager.SETTING_PROFILE, next)
++            }
++            show()
++        }
++    }
++
++    private fun refresh() {
++        scope.launch {
++            state.refresh()
++            show()
++        }
++    }
++
++    private fun show() {
++        val tile = qsTile ?: return
++        // No answer from the service: leave the tile, taps on an unavailable one are ignored
++        if (state.controls.isEmpty()) return
++        if (state.governors.isEmpty()) {
++            tile.state = Tile.STATE_UNAVAILABLE
++        } else {
++            val profile = state.shownProfile()
++            tile.state =
++                if (profile == state.defaultProfile()) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
++            tile.subtitle = resources.profileName(profile)
++        }
++        tile.updateTile()
++    }
++}
+diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
+index 9d016bc..c81f12c 100644
+--- a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
++++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
+@@ -16,6 +16,7 @@
+ 
+ package com.android.axion.axionparts.ui.screens.kernel
+ 
++import android.content.res.Resources
+ import androidx.compose.animation.animateColorAsState
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.unit.dp
+@@ -68,18 +70,21 @@ internal fun KernelManagerState.profiles(): List<String> {
+ 
+ /** The profile to show as chosen: the default is the preset with the same governor, if any. */
+ internal fun KernelManagerState.shownProfile(): String =
+-    profile.takeUnless { it == AxKernelManager.PROFILE_DEFAULT }
+-        ?: defaultGovernor?.takeIf { it in PRESETS }
+-        ?: AxKernelManager.PROFILE_DEFAULT
++    profile.takeUnless { it == AxKernelManager.PROFILE_DEFAULT } ?: defaultProfile()
+ 
+-@Composable
+-internal fun profileName(profile: String): String =
++internal fun KernelManagerState.defaultProfile(): String =
++    defaultGovernor?.takeIf { it in PRESETS } ?: AxKernelManager.PROFILE_DEFAULT
++
++internal fun Resources.profileName(profile: String): String =
+     when (profile) {
+-        AxKernelManager.PROFILE_DEFAULT -> stringResource(R.string.kernel_profile_default)
+-        AxKernelManager.PROFILE_CUSTOM -> stringResource(R.string.kernel_profile_custom)
++        AxKernelManager.PROFILE_DEFAULT -> getString(R.string.kernel_profile_default)
++        AxKernelManager.PROFILE_CUSTOM -> getString(R.string.kernel_profile_custom)
+         else -> profile.replaceFirstChar { it.uppercase() }
+     }
+ 
++@Composable
++internal fun profileName(profile: String): String = LocalContext.current.resources.profileName(profile)
++
+ @Composable
+ private fun profileSummary(profile: String): String =
+     stringResource(

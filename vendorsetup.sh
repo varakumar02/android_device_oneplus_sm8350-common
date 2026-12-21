@@ -32,11 +32,12 @@ apply_patch() {
 }
 
 apply_patch "packages/apps/AxDiagnostics" "../../../$PATCH_DIR/packages_apps_axdiagnostics_thermal_sanity_bound.patch" "AxDiagnostics: exclude non-temperature/sentinel thermal zones (socd/vbat/BCL/ibat, kernel THERMAL_TEMP_INVALID) from maxTemperature/hottest so a bogus reading can't trigger a false Thermal-emergency insight, and label them in the exported zone dump"
-apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_profiles_io_tcp.patch" "Kernel Manager service: governor profiles, limit switches, I/O scheduler with its values, TCP congestion control, app profiles"
+apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_profiles_io_tcp.patch" "Kernel Manager service: governor profiles, limit switches, I/O scheduler with its values, TCP congestion control, zram, swappiness, app profiles"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_kernel_manager_permission.patch" "ActivityManagerService: setAxKernelControlValue() needs WRITE_SECURE_SETTINGS, any app could call it"
-apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionparts_kernel_manager_layout.patch" "Kernel Manager: new page with profile cards, limits, storage and network, advanced"
-apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_init.patch" "Kernel Manager: init writes the root-owned nodes for system_server"
-apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_xml_options.patch" "Kernel Manager config: optional io-scheduler and tcp-congestion tags"
+apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionparts_kernel_manager_layout.patch" "Kernel Manager: new page with profile cards, limits, storage and network, memory, advanced"
+apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionparts_kernel_manager_tile.patch" "Kernel Manager: quick settings tile that goes through the profiles, holding a tile opens its page"
+apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_init.patch" "Kernel Manager: init writes the root-owned nodes for system_server, ax_zram_setup sets zram up again at boot"
+apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_xml_options.patch" "Kernel Manager config: optional defaults for the profile, I/O scheduler and its values, TCP and zram"
 apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_xml_names.patch" "Kernel Manager config: file names of alioth, garnet and munch without the invisible character"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_allow_app_downgrade.patch" "PackageInstaller/PMS: allow installing a lower versionCode over an existing app instead of failing INSTALL_FAILED_VERSION_DOWNGRADE"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_packageinstaller_bundles.patch" "PackageInstaller: install XAPK, APKM and APKS bundles, only the splits this device needs, with OBB files"

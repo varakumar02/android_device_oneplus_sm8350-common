@@ -1,33 +1,63 @@
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
-index a72aa99..3bb2de0 100644
+index c659f88..935684f 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
-@@ -88,8 +88,12 @@ final class AxKernelConfigLoader {
+@@ -17,6 +17,8 @@ package com.android.server.kernel;
+ import android.os.Environment;
+ import android.os.Process;
+ import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.ArraySet;
+ import android.util.Slog;
+ import android.util.Xml;
+ 
+@@ -36,6 +38,8 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
++import java.util.Map;
++import java.util.Set;
+ import java.util.TreeSet;
+ 
+ final class AxKernelConfigLoader {
+@@ -93,8 +97,17 @@ final class AxKernelConfigLoader {
  
      private static final String TAG_CPU = "cpu";
      private static final String TAG_GPU = "gpu";
 +    private static final String TAG_IO_SCHEDULER = "io-scheduler";
++    private static final String TAG_IO_TUNABLE = "io-tunable";
 +    private static final String TAG_TCP_CONGESTION = "tcp-congestion";
++    private static final String TAG_ZRAM = "zram";
++    private static final String TAG_PROFILE = "profile";
  
      private static final String ATTR_ID = "id";
 +    private static final String ATTR_DISKS = "disks";
 +    private static final String ATTR_ENABLED = "enabled";
++    private static final String ATTR_DEFAULT = "default";
++    private static final String ATTR_SCHEDULER = "scheduler";
      private static final String ATTR_GROUP = "group";
      private static final String ATTR_MIN_NODE = "minNode";
      private static final String ATTR_MAX_NODE = "maxNode";
-@@ -138,10 +142,19 @@ final class AxKernelConfigLoader {
+@@ -147,10 +160,25 @@ final class AxKernelConfigLoader {
      private AxKernelConfigLoader() {
      }
  
+-    static void load(ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
 +    /** The optional tags for what is otherwise found without a config. */
 +    private static final class Options {
-+        /** {@code <io-scheduler disks="sda,sdb" />}: only these; {@code enabled="false"}: none. */
++        /** Disks of the I/O scheduler, as a regular expression. */
 +        String disks = REGEX_DISK;
-+        /** {@code <tcp-congestion enabled="false" />} */
-+        boolean tcp = true;
++        /** Tags with {@code enabled="false"}. */
++        final Set<String> hidden = new ArraySet<>();
++        /** Defaults of the device by control id, in place of what it boots with. */
++        final Map<String, String> defaults = new ArrayMap<>();
++        /** The governor all clusters start with. */
++        String profile;
 +    }
 +
-     static void load(ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++    /** Returns the defaults of the I/O scheduler tunables the config sets, by control id. */
++    static Map<String, String> load(ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig) {
 +        Options options = new Options();
          for (File file : CONFIG_FILES) {
              if (file.isFile()) {
@@ -36,14 +66,59 @@ index a72aa99..3bb2de0 100644
                  if (hasCpuControls(controls) || hasGpuControls(controls)) {
                      break;
                  }
-@@ -153,13 +166,13 @@ final class AxKernelConfigLoader {
+@@ -162,13 +190,19 @@ final class AxKernelConfigLoader {
          if (!hasGpuControls(controls)) {
              findGpuFallback(controls, metricsConfig);
          }
 -        findIoScheduler(controls);
 -        findTcpCongestion(controls);
-+        findIoScheduler(controls, options.disks);
-+        if (options.tcp) findTcpCongestion(controls);
+-        findZram(controls);
++        if (!options.hidden.contains(TAG_IO_SCHEDULER)) findIoScheduler(controls, options.disks);
++        if (!options.hidden.contains(TAG_TCP_CONGESTION)) findTcpCongestion(controls);
++        if (!options.hidden.contains(TAG_ZRAM)) findZram(controls, options.defaults);
++        for (KernelControlNode control : controls) {
++            control.setConfigDefault(control.type == AxKernelControl.TYPE_CPU_GOVERNOR
++                    ? options.profile : options.defaults.get(control.id));
++        }
++        return options.defaults;
+     }
+ 
+     /** Only when the device swaps to zram. */
+-    private static void findZram(ArrayList<KernelControlNode> controls) {
++    private static void findZram(ArrayList<KernelControlNode> controls,
++            Map<String, String> defaults) {
+         long bytes = AxKernelUtils.readSysfsLong(DIR_ZRAM + "/disksize", 0);
+         if (bytes <= 0) return;
+         String path = DIR_ZRAM + "/comp_algorithm";
+@@ -185,6 +219,7 @@ final class AxKernelConfigLoader {
+         }
+         int current = (int) (bytes >> 20);
+         sizes.add(current);
++        addNumber(sizes, defaults.get(ID_ZRAM_SIZE));
+         addChoice(controls, ID_ZRAM_SIZE, AxKernelControl.TYPE_ZRAM_SIZE, DIR_ZRAM + "/disksize",
+                 names(sizes), Integer.toString(current));
+ 
+@@ -195,6 +230,7 @@ final class AxKernelConfigLoader {
+             steps.add(i);
+         }
+         steps.add(swappiness);
++        addNumber(steps, defaults.get(ID_SWAPPINESS));
+         addChoice(controls, ID_SWAPPINESS, AxKernelControl.TYPE_SWAPPINESS, FILE_SWAPPINESS,
+                 names(steps), Integer.toString(swappiness));
+     }
+@@ -207,6 +243,11 @@ final class AxKernelConfigLoader {
+                 names, names));
+     }
+ 
++    private static void addNumber(TreeSet<Integer> values, String number) {
++        int value = AxKernelUtils.extractNumber(number);
++        if (value >= 0) values.add(value);
++    }
++
+     private static String[] names(TreeSet<Integer> values) {
+         return values.stream().map(String::valueOf).toArray(String[]::new);
+     }
+@@ -221,8 +262,8 @@ final class AxKernelConfigLoader {
      }
  
      /** One control for all disks of the internal storage: UFS shows several, eMMC and NVMe one. */
@@ -54,7 +129,7 @@ index a72aa99..3bb2de0 100644
          if (disks == null) return;
          Arrays.sort(disks);
          List<String> paths = new ArrayList<>();
-@@ -194,9 +207,10 @@ final class AxKernelConfigLoader {
+@@ -257,9 +298,10 @@ final class AxKernelConfigLoader {
                  indexedValues(names.length), names, names));
      }
  
@@ -67,7 +142,7 @@ index a72aa99..3bb2de0 100644
          } catch (IOException | XmlPullParserException e) {
              Slog.w(TAG, "Failed to read " + file, e);
          }
-@@ -218,7 +232,8 @@ final class AxKernelConfigLoader {
+@@ -281,7 +323,8 @@ final class AxKernelConfigLoader {
          return false;
      }
  
@@ -77,26 +152,161 @@ index a72aa99..3bb2de0 100644
              throws IOException, XmlPullParserException {
          int event;
          while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
-@@ -226,9 +241,22 @@ final class AxKernelConfigLoader {
+@@ -289,9 +332,56 @@ final class AxKernelConfigLoader {
              String tag = parser.getName();
              if (TAG_CPU.equals(tag)) parseCpu(parser, controls, metricsConfig);
              if (TAG_GPU.equals(tag)) parseGpu(parser, controls, metricsConfig);
-+            if (TAG_IO_SCHEDULER.equals(tag)) {
-+                String disks = parser.getAttributeValue(null, ATTR_DISKS);
-+                if (!isEnabled(parser)) {
-+                    options.disks = "";
-+                } else if (!TextUtils.isEmpty(disks)) {
-+                    options.disks = disks.trim().replaceAll("[\\s,]+", "|");
-+                }
-+            }
-+            if (TAG_TCP_CONGESTION.equals(tag)) options.tcp = isEnabled(parser);
++            readOptions(tag, parser, options);
          }
      }
  
-+    private static boolean isEnabled(TypedXmlPullParser parser) {
-+        return !"false".equals(parser.getAttributeValue(null, ATTR_ENABLED));
++    /**
++     * <pre>
++     * &lt;profile default="schedutil" />
++     * &lt;io-scheduler disks="sda,sdb" default="bfq" />
++     * &lt;io-tunable scheduler="bfq" name="low_latency" default="0" />
++     * &lt;tcp-congestion default="cubic" />
++     * &lt;zram algorithm="lz4" sizeMb="4096" swappiness="100" />
++     * </pre>
++     * All of it is optional. enabled="false" hides the I/O scheduler, TCP or zram.
++     */
++    private static void readOptions(String tag, TypedXmlPullParser parser, Options options) {
++        String value = parser.getAttributeValue(null, ATTR_DEFAULT);
++        switch (tag) {
++            case TAG_PROFILE:
++                options.profile = value;
++                break;
++            case TAG_IO_SCHEDULER:
++                String disks = parser.getAttributeValue(null, ATTR_DISKS);
++                if (!TextUtils.isEmpty(disks)) {
++                    options.disks = disks.trim().replaceAll("[\\s,]+", "|");
++                }
++                putDefault(options, ID_IO_SCHEDULER, value);
++                break;
++            case TAG_IO_TUNABLE:
++                putDefault(options, AxKernelIoTunables.id(
++                        parser.getAttributeValue(null, ATTR_SCHEDULER),
++                        parser.getAttributeValue(null, ATTR_NAME)), value);
++                break;
++            case TAG_TCP_CONGESTION:
++                putDefault(options, ID_TCP_CONGESTION, value);
++                break;
++            case TAG_ZRAM:
++                putDefault(options, ID_ZRAM_ALGORITHM, parser.getAttributeValue(null, "algorithm"));
++                putDefault(options, ID_ZRAM_SIZE, parser.getAttributeValue(null, "sizeMb"));
++                putDefault(options, ID_SWAPPINESS, parser.getAttributeValue(null, "swappiness"));
++                break;
++            default:
++                return;
++        }
++        if ("false".equals(parser.getAttributeValue(null, ATTR_ENABLED))) options.hidden.add(tag);
++    }
++
++    private static void putDefault(Options options, String id, String value) {
++        if (!TextUtils.isEmpty(value)) options.defaults.put(id, value.trim());
 +    }
 +
      private static String resolveCpuId(String id, String name, String node, int index) {
          if (!TextUtils.isEmpty(id)) {
              return id;
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelIoTunables.java b/ax_km_server/src/com/android/server/kernel/AxKernelIoTunables.java
+index bff8bf1..e3e968c 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelIoTunables.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelIoTunables.java
+@@ -47,6 +47,17 @@ final class AxKernelIoTunables {
+     // changed values for the defaults until the next reboot
+     private final Map<String, String> mDefaults = new ArrayMap<>();
+ 
++    static String id(String scheduler, String name) {
++        return PREFIX + scheduler + "_" + name;
++    }
++
++    /** Defaults from the config; anything else that is in the map is left alone. */
++    void setDefaults(Map<String, String> defaults) {
++        defaults.forEach((id, value) -> {
++            if (id.startsWith(PREFIX) && NUMBER.matcher(value).matches()) mDefaults.put(id, value);
++        });
++    }
++
+     /** The tunables of the scheduler {@code control} runs now. */
+     List<AxKernelControl> read(KernelControlNode control) {
+         List<AxKernelControl> out = new ArrayList<>();
+@@ -57,7 +68,7 @@ final class AxKernelIoTunables {
+         for (File file : files) {
+             String text = isTunable(file) ? AxKernelUtils.readSysfsString(file.getPath()) : "";
+             if (!NUMBER.matcher(text).matches()) continue;
+-            String id = PREFIX + scheduler + "_" + file.getName();
++            String id = id(scheduler, file.getName());
+             mDefaults.putIfAbsent(id, text);
+             out.add(new AxKernelControl(id, file.getName(), AxKernelControl.TYPE_IO_TUNABLE, 0, 0,
+                     null, null, text, mDefaults.get(id)));
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
+index b36daf8..e1fb240 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
+@@ -118,7 +118,7 @@ public final class AxKernelManagerService {
+     private void onBootScriptsDone() {
+         synchronized (mLock) {
+             for (KernelControlNode control : mControls.values()) {
+-                if (!control.isNamed()) continue;
++                if (!control.isNamed() || control.configDefault) continue;
+                 if (control.isBootOnly()) {
+                     // ax_zram_setup tells what was there before it changed anything
+                     int before = control.valueOf(SystemProperties.get(PROP_BOOT_DEFAULT
+@@ -219,7 +219,8 @@ public final class AxKernelManagerService {
+                 int value = control.type == AxKernelControl.TYPE_CPU_GOVERNOR
+                         ? governorFor(control) : control.getSavedValue(mResolver);
+                 // Leave a node alone that nobody changed: boot scripts may still set it
+-                boolean touched = control.writtenValue != null || value != control.defaultValue;
++                boolean touched = control.writtenValue != null || control.configDefault
++                        || value != control.defaultValue;
+                 if (touched && control.readValue() != value) tryWrite(control, value);
+                 if (control.type == AxKernelControl.TYPE_IO_SCHEDULER) {
+                     mIoTunables.apply(control, mResolver);
+@@ -232,7 +233,8 @@ public final class AxKernelManagerService {
+     private void keepForBoot(KernelControlNode control) {
+         String saved = Settings.Secure.getStringForUser(mResolver, control.id,
+                 UserHandle.USER_CURRENT);
+-        String value = saved != null && control.valueOf(saved) >= 0 ? saved : EMPTY_STRING;
++        String value = saved != null && control.valueOf(saved) >= 0 ? saved
++                : control.configDefault ? control.toFileValue(control.defaultValue) : EMPTY_STRING;
+         String property = PROP_NEXT_BOOT + control.id.substring(SETTING_PREFIX.length());
+         if (!value.equals(SystemProperties.get(property))) SystemProperties.set(property, value);
+     }
+@@ -300,7 +302,7 @@ public final class AxKernelManagerService {
+     private void refreshControlsLocked() {
+         ArrayList<KernelControlNode> controls = new ArrayList<>();
+         AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
+-        AxKernelConfigLoader.load(controls, metricsConfig);
++        mIoTunables.setDefaults(AxKernelConfigLoader.load(controls, metricsConfig));
+         mControls.clear();
+         for (KernelControlNode control : controls) {
+             if (control == null || TextUtils.isEmpty(control.id)) continue;
+diff --git a/ax_km_server/src/com/android/server/kernel/KernelControlNode.java b/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
+index dd0a445..5ef7d21 100644
+--- a/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
++++ b/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
+@@ -32,6 +32,8 @@ final class KernelControlNode {
+     final String path;
+     final String[] morePaths;
+     int defaultValue;
++    /** The default comes from the config, not from what the device booted with. */
++    boolean configDefault;
+     /** The last value written here, or null. */
+     Integer writtenValue;
+     final int[] availableValues;
+@@ -111,6 +113,14 @@ final class KernelControlNode {
+                 || type == AxKernelControl.TYPE_ZRAM_SIZE;
+     }
+ 
++    /** Takes a name from the config as the default, when the kernel has it. */
++    void setConfigDefault(String name) {
++        int value = isNamed() ? valueOf(name) : -1;
++        if (value < 0) return;
++        defaultValue = value;
++        configDefault = true;
++    }
++
+     /** The value of a name, or -1. */
+     int valueOf(String name) {
+         for (int i = 0; i < writeValues.length && i < availableValues.length; i++) {

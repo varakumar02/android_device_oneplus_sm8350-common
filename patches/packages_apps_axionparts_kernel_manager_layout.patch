@@ -1,8 +1,8 @@
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 10aa988..144eb30 100644
+index 10aa988..00e93f0 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,34 @@
+@@ -399,7 +399,41 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
@@ -23,6 +23,13 @@ index 10aa988..144eb30 100644
 +    <string name="kernel_storage_network">Storage and network</string>
 +    <string name="kernel_io_scheduler">I/O scheduler</string>
 +    <string name="kernel_tcp_congestion">TCP congestion control</string>
++    <string name="kernel_memory">Memory</string>
++    <string name="kernel_zram_algorithm">ZRAM compression</string>
++    <string name="kernel_zram_size">ZRAM size</string>
++    <string name="kernel_zram_restart_summary">The new ZRAM setup is used after a restart</string>
++    <string name="kernel_swappiness">Swappiness</string>
++    <string name="kernel_size_gb">%1$d GB</string>
++    <string name="kernel_size_mb">%1$d MB</string>
 +    <string name="kernel_advanced">Advanced</string>
 +    <string name="kernel_io_tunables">I/O scheduler tuning</string>
 +    <string name="kernel_io_tunables_summary">Values of the scheduler in use</string>
@@ -39,20 +46,21 @@ index 10aa988..144eb30 100644
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index c61fd91..42038e2 100644
+index c61fd91..11960e9 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-@@ -16,8 +16,7 @@
+@@ -16,8 +16,8 @@
  
  package com.android.axion.axionparts.ui.screens
  
 -import com.android.internal.kernel.AxKernelControl
 -import com.android.internal.kernel.AxKernelManager
++import android.os.PowerManager
 +import androidx.activity.compose.BackHandler
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -30,12 +29,16 @@ import androidx.compose.foundation.layout.padding
+@@ -30,461 +30,338 @@ import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.windowInsetsPadding
  import androidx.compose.foundation.rememberScrollState
  import androidx.compose.foundation.verticalScroll
@@ -70,7 +78,8 @@ index c61fd91..42038e2 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.clip
-@@ -43,448 +46,255 @@ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.unit.dp
  import com.android.axion.axionparts.R
  import com.android.axion.axionparts.ui.components.FrequencySlider
@@ -260,12 +269,13 @@ index c61fd91..42038e2 100644
 -    val clusterAvailableFreqs =
 -        if (clusterCount > 0) dynamicAvailableFreqs else legacyAvailableFreqs
 -    val resolvedClusterCount = if (clusterCount > 0) clusterCount else legacyAvailableFreqs.size
--
++        Spacer(Modifier.height(16.dp))
++    }
+ 
 -    val littleClusterName = stringResource(R.string.little_cluster)
 -    val bigClusterName = stringResource(R.string.big_cluster)
 -    val primeClusterName = stringResource(R.string.prime_cluster)
-+        Spacer(Modifier.height(16.dp))
-+    }
++    Memory(state)
  
 -    val settingsClusters =
 -        (0 until resolvedClusterCount).map { index ->
@@ -345,7 +355,7 @@ index c61fd91..42038e2 100644
 -
 -        Spacer(modifier = Modifier.height(16.dp))
 -        Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-     }
++    }
 +    if (confirmReset) {
 +        AlertDialog(
 +            onDismissRequest = { confirmReset = false },
@@ -368,36 +378,16 @@ index c61fd91..42038e2 100644
 +                }
 +            },
 +        )
-+    }
-+}
-+
-+/** A list of names. Picking the default forgets the saved value. */
-+private fun PreferenceGroupScope.choice(
-+    state: KernelManagerState,
-+    control: AxKernelControl,
-+    title: String,
-+) = item {
-+    ListPreference(
-+        title = title,
-+        options = control.namedOptions(),
-+        value = control.currentText,
-+        onValueChange = { state.save(control.id, it.takeIf { name -> name != control.defaultText }) },
-+    )
+     }
  }
  
-+/** The switch that allows changing the limits, then a card per domain. */
++/** zram, when the device uses it. */
  @Composable
 -private fun ClusterGroup(
 -    cluster: ClusterConfig,
 -    kernelManager: AxKernelManager,
 -    onKernelControlsChanged: () -> Unit,
-+private fun Limits(
-+    state: KernelManagerState,
-+    title: String,
-+    summary: String,
-+    setting: String,
-+    domains: List<FrequencyDomain>,
- ) {
+-) {
 -    val secureFlow = rememberSettingsFlow(SettingsType.SECURE)
 -    val minDefault = cluster.minControl?.currentValue
 -        ?: cluster.availableFreqs.firstOrNull()
@@ -433,12 +423,24 @@ index c61fd91..42038e2 100644
 -                        }
 -                    },
 -            )
--        }
-+    val limited = domains.filter { it.min != null && it.max != null }
-+    if (limited.isEmpty()) return
-+    val on = state.limitsOn(setting)
-+    PreferenceGroup(title = title) {
-         item {
++private fun Memory(state: KernelManagerState) {
++    val algorithm = state.control(AxKernelControl.TYPE_ZRAM_ALGORITHM)
++    val size = state.control(AxKernelControl.TYPE_ZRAM_SIZE)
++    val swappiness = state.control(AxKernelControl.TYPE_SWAPPINESS)
++    if (algorithm == null && size == null && swappiness == null) return
++    val algorithmTitle = stringResource(R.string.kernel_zram_algorithm)
++    val sizeTitle = stringResource(R.string.kernel_zram_size)
++    val sizeOptions =
++        size?.valueLabels?.map { mb ->
++            val label =
++                if (mb.toInt() % 1024 == 0) {
++                    stringResource(R.string.kernel_size_gb, mb.toInt() / 1024)
++                } else {
++                    stringResource(R.string.kernel_size_mb, mb.toInt())
++                }
++            mb to if (mb == size.defaultText) stringResource(R.string.kernel_value_default, label) else label
+         }
+-        item {
 -            KernelFrequencyPreference(
 -                settingKey = cluster.maxFreqKey,
 -                label = stringResource(R.string.maximum_frequency),
@@ -452,29 +454,34 @@ index c61fd91..42038e2 100644
 -                            setKernelControl(kernelManager, control, value, onKernelControlsChanged)
 -                        }
 -                    },
-+            SwitchPreference(
-+                title = stringResource(R.string.kernel_limits_switch),
-+                summary = summary,
-+                checked = on,
-+                onCheckedChange = { state.save(setting, if (it) null else "0") },
-             )
+-            )
++    val swappinessTitle = stringResource(R.string.kernel_swappiness)
++    var confirmRestart by remember { mutableStateOf(false) }
++    PreferenceGroup(title = stringResource(R.string.kernel_memory)) {
++        algorithm?.let { choice(state, it, algorithmTitle, value = state.wanted(it)) }
++        size?.let {
++            choice(state, it, sizeTitle, value = state.wanted(it), options = sizeOptions)
          }
 -        val governorControl = cluster.governorControl
 -        if (governorControl != null) {
--            item {
++        swappiness?.let { choice(state, it, swappinessTitle) }
++        if (state.restartNeeded) {
+             item {
 -                GovernorPreference(
 -                    control = governorControl,
 -                    kernelManager = kernelManager,
 -                    onKernelControlsChanged = onKernelControlsChanged,
--                )
--            }
--        }
-+        limited.forEach { domain -> item { FrequencyCard(state, domain, on) } }
++                ClickablePreference(
++                    title = stringResource(R.string.ram_plus_restart_now),
++                    summary = stringResource(R.string.kernel_zram_restart_summary),
++                    onClick = { confirmRestart = true },
+                 )
+             }
+         }
      }
-+    Spacer(Modifier.height(16.dp))
- }
- 
- @Composable
+-}
+-
+-@Composable
 -private fun KernelFrequencyPreference(
 -    settingKey: String,
 -    label: String,
@@ -488,24 +495,14 @@ index c61fd91..42038e2 100644
 -    val secureFlow = rememberSettingsFlow(SettingsType.SECURE)
 -    val persistedValue by rememberSettingInt(settingKey, SettingsType.SECURE, defaultValue)
 -
-+private fun FrequencyCard(state: KernelManagerState, domain: FrequencyDomain, enabled: Boolean) {
-+    val min = domain.min ?: return
-+    val max = domain.max ?: return
-     Column(
-         modifier =
-             Modifier.fillMaxWidth()
-                 .clip(preferenceShape(LocalPreferencePosition.current))
-                 .background(MaterialTheme.colorScheme.surfaceBright)
+-    Column(
+-        modifier =
+-            Modifier.fillMaxWidth()
+-                .clip(preferenceShape(LocalPreferencePosition.current))
+-                .background(MaterialTheme.colorScheme.surfaceBright)
 -                .padding(horizontal = 16.dp, vertical = 16.dp)
-+                .padding(16.dp)
-     ) {
-+        Text(
-+            domain.name,
-+            style = MaterialTheme.typography.titleMedium,
-+            color = MaterialTheme.colorScheme.onSurface,
-+        )
-+        Spacer(Modifier.height(8.dp))
-         FrequencySlider(
+-    ) {
+-        FrequencySlider(
 -            settingKey = settingKey,
 -            label = label,
 -            availableFrequencies = availableFreqs.takeIf { it.isNotEmpty() },
@@ -523,18 +520,30 @@ index c61fd91..42038e2 100644
 -                )
 -                secureFlow.putInt(settingKey, clamped)
 -                onCommit?.invoke(clamped)
--            },
-+            settingKey = min.id,
-+            label = stringResource(R.string.minimum_frequency),
-+            availableFrequencies = min.availableValues.toList(),
-+            value = min.currentValue,
-+            maxSelectableFreq = maxOf(min.currentValue, max.currentValue),
-+            onValueCommitted = { state.setFrequency(min, it) },
-+            enabled = enabled,
++    Spacer(Modifier.height(16.dp))
++    if (confirmRestart) {
++        val context = LocalContext.current
++        AlertDialog(
++            onDismissRequest = { confirmRestart = false },
++            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++            title = { Text(stringResource(R.string.ram_plus_restart_title)) },
++            text = { Text(stringResource(R.string.kernel_zram_restart_summary)) },
++            confirmButton = {
++                TextButton(
++                    onClick = { context.getSystemService(PowerManager::class.java)?.reboot(null) }
++                ) {
++                    Text(stringResource(R.string.ram_plus_restart_now))
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { confirmRestart = false }) {
++                    Text(stringResource(R.string.ram_plus_restart_later))
++                }
+             },
          )
--    }
--}
--
+     }
+ }
+ 
 -private fun String.toFrequencyList(): List<Int> =
 -    split(",").mapNotNull { it.trim().toIntOrNull() }
 -
@@ -613,37 +622,48 @@ index c61fd91..42038e2 100644
 -            minControl = minControl,
 -            maxControl = maxControl,
 -            governorControl = governorControl,
-+        Spacer(Modifier.height(8.dp))
-+        FrequencySlider(
-+            settingKey = max.id,
-+            label = stringResource(R.string.maximum_frequency),
-+            availableFrequencies = max.availableValues.toList(),
-+            value = max.currentValue,
-+            minSelectableFreq = minOf(min.currentValue, max.currentValue),
-+            onValueCommitted = { state.setFrequency(max, it) },
-+            enabled = enabled,
-         )
-     }
- }
+-        )
+-    }
+-}
 -
 -private fun setKernelControl(
 -    kernelManager: AxKernelManager,
--    control: AxKernelControl,
++/** A list of names. Picking the default forgets the saved value. */
++private fun PreferenceGroupScope.choice(
++    state: KernelManagerState,
+     control: AxKernelControl,
 -    value: Int,
 -    onKernelControlsChanged: () -> Unit,
 -) {
 -    if (AxKernelManager.setControlValue(control.id, value)) {
 -        onKernelControlsChanged()
 -    }
--}
--
--@Composable
++    title: String,
++    value: String = control.currentText,
++    options: List<Pair<String, String>>? = null,
++) = item {
++    ListPreference(
++        title = title,
++        options = options ?: control.namedOptions(),
++        value = value,
++        onValueChange = { state.save(control.id, it.takeIf { name -> name != control.defaultText }) },
++    )
+ }
+ 
++/** The switch that allows changing the limits, then a card per domain. */
+ @Composable
 -private fun GpuGroup(
 -    minControl: AxKernelControl,
 -    maxControl: AxKernelControl,
 -    kernelManager: AxKernelManager,
 -    onKernelControlsChanged: () -> Unit,
--) {
++private fun Limits(
++    state: KernelManagerState,
++    title: String,
++    summary: String,
++    setting: String,
++    domains: List<FrequencyDomain>,
+ ) {
 -    val availableFreqs = minControl.availableValues.toList()
 -    val maxFreq = availableFreqs.maxOrNull() ?: maxControl.defaultValue
 -
@@ -663,7 +683,11 @@ index c61fd91..42038e2 100644
 -    val effectiveMinForMax = minOf(currentMinFreq, currentMaxFreq)
 -
 -    PreferenceGroup(title = stringResource(R.string.gpu)) {
--        item {
++    val limited = domains.filter { it.min != null && it.max != null }
++    if (limited.isEmpty()) return
++    val on = state.limitsOn(setting)
++    PreferenceGroup(title = title) {
+         item {
 -            KernelFrequencyPreference(
 -                settingKey = minControl.id,
 -                label = stringResource(R.string.minimum_frequency),
@@ -683,12 +707,19 @@ index c61fd91..42038e2 100644
 -                defaultValue = maxControl.currentValue,
 -                minSelectableFreq = effectiveMinForMax,
 -                onCommit = { setKernelControl(kernelManager, maxControl, it, onKernelControlsChanged) },
--            )
--        }
--    }
--}
--
--@Composable
++            SwitchPreference(
++                title = stringResource(R.string.kernel_limits_switch),
++                summary = summary,
++                checked = on,
++                onCheckedChange = { state.save(setting, if (it) null else "0") },
+             )
+         }
++        limited.forEach { domain -> item { FrequencyCard(state, domain, on) } }
+     }
++    Spacer(Modifier.height(16.dp))
+ }
+ 
+ @Composable
 -private fun GovernorPreference(
 -    control: AxKernelControl,
 -    kernelManager: AxKernelManager,
@@ -698,7 +729,42 @@ index c61fd91..42038e2 100644
 -    val labels = control.valueLabels.toList()
 -    if (values.isEmpty() || labels.isEmpty()) {
 -        return
--    }
++private fun FrequencyCard(state: KernelManagerState, domain: FrequencyDomain, enabled: Boolean) {
++    val min = domain.min ?: return
++    val max = domain.max ?: return
++    Column(
++        modifier =
++            Modifier.fillMaxWidth()
++                .clip(preferenceShape(LocalPreferencePosition.current))
++                .background(MaterialTheme.colorScheme.surfaceBright)
++                .padding(16.dp)
++    ) {
++        Text(
++            domain.name,
++            style = MaterialTheme.typography.titleMedium,
++            color = MaterialTheme.colorScheme.onSurface,
++        )
++        Spacer(Modifier.height(8.dp))
++        FrequencySlider(
++            settingKey = min.id,
++            label = stringResource(R.string.minimum_frequency),
++            availableFrequencies = min.availableValues.toList(),
++            value = min.currentValue,
++            maxSelectableFreq = maxOf(min.currentValue, max.currentValue),
++            onValueCommitted = { state.setFrequency(min, it) },
++            enabled = enabled,
++        )
++        Spacer(Modifier.height(8.dp))
++        FrequencySlider(
++            settingKey = max.id,
++            label = stringResource(R.string.maximum_frequency),
++            availableFrequencies = max.availableValues.toList(),
++            value = max.currentValue,
++            minSelectableFreq = minOf(min.currentValue, max.currentValue),
++            onValueCommitted = { state.setFrequency(max, it) },
++            enabled = enabled,
++        )
+     }
 -    val secureFlow = rememberSettingsFlow(SettingsType.SECURE)
 -    val savedGov by rememberSettingInt(control.id, SettingsType.SECURE, control.currentValue)
 -    val currentGov = if (savedGov in values) savedGov else control.currentValue
@@ -717,7 +783,7 @@ index c61fd91..42038e2 100644
 -            setKernelControl(kernelManager, control, govIndex, onKernelControlsChanged)
 -        },
 -    )
--}
+ }
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt
 new file mode 100644
 index 0000000..c628379
@@ -893,10 +959,10 @@ index 0000000..c628379
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
 new file mode 100644
-index 0000000..5cadd8c
+index 0000000..66c4db1
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,186 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1011,6 +1077,14 @@ index 0000000..5cadd8c
 +
 +    fun limitsOn(setting: String): Boolean = saved[setting] != "0"
 +
++    /** What is saved for a control that only changes at boot, or its default. */
++    fun wanted(control: AxKernelControl): String =
++        saved[control.id]?.takeIf { it in control.valueLabels } ?: control.defaultText
++
++    /** Whether a saved value waits for the next boot. */
++    val restartNeeded: Boolean
++        get() = BOOT_ONLY.any { type -> control(type)?.let { wanted(it) != it.currentText } == true }
++
 +    /** Saves a value; null goes back to the default. */
 +    fun save(key: String, value: String?) {
 +        saved = saved + (key to value)
@@ -1038,14 +1112,17 @@ index 0000000..5cadd8c
 +    suspend fun refresh() {
 +        val (read, settings) =
 +            withContext(Dispatchers.IO) {
-+                AxKernelManager.getControls() to
-+                    SETTINGS.associateWith { Settings.Secure.getString(resolver, it) }
++                val controls = AxKernelManager.getControls()
++                val keys = SETTINGS + controls.filter { it.type in BOOT_ONLY }.map { it.id }
++                controls to keys.associateWith { Settings.Secure.getString(resolver, it) }
 +            }
 +        controls = read
 +        saved = settings
 +    }
 +
 +    private companion object {
++        val BOOT_ONLY =
++            listOf(AxKernelControl.TYPE_ZRAM_ALGORITHM, AxKernelControl.TYPE_ZRAM_SIZE)
 +        val SETTINGS =
 +            listOf(
 +                AxKernelManager.SETTING_PROFILE,
