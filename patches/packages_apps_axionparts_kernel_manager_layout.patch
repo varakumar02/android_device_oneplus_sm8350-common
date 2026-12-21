@@ -1,13 +1,14 @@
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 10aa988..00e93f0 100644
+index 10aa988..f7e67b8 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,41 @@
+@@ -399,7 +399,43 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
 -    <string name="kernel_manager_summary">Tune CPU and GPU frequency limits</string>
 +    <string name="kernel_manager_summary">Profiles, CPU and GPU limits, storage and network</string>
++    <string name="kernel_power_profile">Power profile</string>
 +    <string name="kernel_profile_default">Default</string>
 +    <string name="kernel_profile_default_summary">As the device starts</string>
 +    <string name="kernel_profile_performance_summary">Always the highest speed, uses more battery</string>
@@ -18,8 +19,9 @@ index 10aa988..00e93f0 100644
 +    <string name="kernel_profile_custom_summary">Pick a governor for each cluster</string>
 +    <string name="kernel_cpu_limits">CPU limits</string>
 +    <string name="kernel_gpu_limits">GPU limits</string>
-+    <string name="kernel_limits_switch">Use my limits</string>
-+    <string name="kernel_limits_summary">Off: the device uses its own limits, yours stay saved</string>
++    <string name="kernel_cpu_limits_switch">Custom CPU speed</string>
++    <string name="kernel_gpu_limits_switch">Custom GPU speed</string>
++    <string name="kernel_limits_summary">Off: default speed</string>
 +    <string name="kernel_storage_network">Storage and network</string>
 +    <string name="kernel_io_scheduler">I/O scheduler</string>
 +    <string name="kernel_tcp_congestion">TCP congestion control</string>
@@ -46,7 +48,7 @@ index 10aa988..00e93f0 100644
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index c61fd91..11960e9 100644
+index c61fd91..bee3bcf 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 @@ -16,8 +16,8 @@
@@ -60,7 +62,7 @@ index c61fd91..11960e9 100644
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -30,461 +30,338 @@ import androidx.compose.foundation.layout.padding
+@@ -30,461 +30,352 @@ import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.windowInsetsPadding
  import androidx.compose.foundation.rememberScrollState
  import androidx.compose.foundation.verticalScroll
@@ -87,10 +89,12 @@ index c61fd91..11960e9 100644
 +import com.android.axion.axionparts.ui.screens.kernel.FrequencyDomain
 +import com.android.axion.axionparts.ui.screens.kernel.IoTunables
 +import com.android.axion.axionparts.ui.screens.kernel.KernelManagerState
-+import com.android.axion.axionparts.ui.screens.kernel.ProfileCards
++import com.android.axion.axionparts.ui.screens.kernel.ProfileMenu
 +import com.android.axion.axionparts.ui.screens.kernel.namedOptions
++import com.android.axion.axionparts.ui.screens.kernel.profileIcon
 +import com.android.axion.axionparts.ui.screens.kernel.profiles
 +import com.android.axion.axionparts.ui.screens.kernel.rememberKernelManagerState
++import com.android.axion.axionparts.ui.screens.kernel.shownProfile
 +import com.android.axion.compose.preferences.ClickablePreference
  import com.android.axion.compose.preferences.ListPreference
  import com.android.axion.compose.preferences.LocalPreferencePosition
@@ -207,39 +211,12 @@ index c61fd91..11960e9 100644
 -    var kernelControls by remember { mutableStateOf<List<AxKernelControl>>(emptyList()) }
 -    val refreshKernelControls = {
 -        kernelControls = AxKernelManager.getControls()
-+private fun MainPage(state: KernelManagerState, onOpen: (Page) -> Unit) {
-+    if (state.governors.isNotEmpty()) {
-+        ProfileCards(state)
-+        Spacer(Modifier.height(16.dp))
-+        if (state.profile == AxKernelManager.PROFILE_CUSTOM) {
-+            PreferenceGroup(title = stringResource(R.string.cpu_governor)) {
-+                state.clusters.forEach { cluster ->
-+                    cluster.governor?.let { choice(state, it, cluster.name) }
-+                }
-+            }
-+            Spacer(Modifier.height(16.dp))
-+        }
-     }
- 
+-    }
+-
 -    LaunchedEffect(Unit) {
 -        refreshKernelControls()
-+    Limits(
-+        state = state,
-+        title = stringResource(R.string.kernel_cpu_limits),
-+        summary = stringResource(R.string.kernel_limits_summary),
-+        setting = AxKernelManager.SETTING_CPU_LIMITS,
-+        domains = state.clusters,
-+    )
-+    state.gpu?.let {
-+        Limits(
-+            state = state,
-+            title = stringResource(R.string.kernel_gpu_limits),
-+            summary = stringResource(R.string.kernel_limits_summary),
-+            setting = AxKernelManager.SETTING_GPU_LIMITS,
-+            domains = listOf(it),
-+        )
-     }
- 
+-    }
+-
 -    val clusterCount by rememberSettingInt(CPU_CLUSTER_COUNT_KEY, SettingsType.SECURE, 0)
 -    val smallFreqs by rememberSettingString("ax_cpu_small_freqs", SettingsType.SECURE, "")
 -    val bigFreqs by rememberSettingString("ax_cpu_big_freqs", SettingsType.SECURE, "")
@@ -251,31 +228,58 @@ index c61fd91..11960e9 100644
 -                bigFreqs.toFrequencyList(),
 -                primeFreqs.toFrequencyList(),
 -            )
-+    val scheduler = state.control(AxKernelControl.TYPE_IO_SCHEDULER)
-+    val congestion = state.control(AxKernelControl.TYPE_TCP_CONGESTION)
-+    if (scheduler != null || congestion != null) {
-+        val schedulerTitle = stringResource(R.string.kernel_io_scheduler)
-+        val congestionTitle = stringResource(R.string.kernel_tcp_congestion)
-+        PreferenceGroup(title = stringResource(R.string.kernel_storage_network)) {
-+            scheduler?.let { choice(state, it, schedulerTitle) }
-+            congestion?.let { choice(state, it, congestionTitle) }
++private fun MainPage(state: KernelManagerState, onOpen: (Page) -> Unit) {
++    if (state.governors.isNotEmpty()) {
++        val chosen = state.shownProfile()
++        PreferenceGroup {
++            item {
++                ProfileMenu(
++                    title = stringResource(R.string.kernel_power_profile),
++                    profiles = state.profiles() + AxKernelManager.PROFILE_CUSTOM,
++                    chosen = chosen,
++                    onChoose = { state.save(AxKernelManager.SETTING_PROFILE, it) },
++                    icon = profileIcon(chosen),
++                    fullWidth = true,
++                )
++            }
          }
 -    val dynamicAvailableFreqs =
 -        remember(flow, clusterCount) {
 -            (0 until clusterCount).map { index ->
 -                flow.getString(clusterFreqsKey(index)).toFrequencyList()
--            }
--        }
++        Spacer(Modifier.height(16.dp))
++        if (state.profile == AxKernelManager.PROFILE_CUSTOM) {
++            PreferenceGroup(title = stringResource(R.string.cpu_governor)) {
++                state.clusters.forEach { cluster ->
++                    cluster.governor?.let { choice(state, it, cluster.name) }
++                }
+             }
++            Spacer(Modifier.height(16.dp))
+         }
 -    val clusterAvailableFreqs =
 -        if (clusterCount > 0) dynamicAvailableFreqs else legacyAvailableFreqs
 -    val resolvedClusterCount = if (clusterCount > 0) clusterCount else legacyAvailableFreqs.size
-+        Spacer(Modifier.height(16.dp))
 +    }
  
 -    val littleClusterName = stringResource(R.string.little_cluster)
 -    val bigClusterName = stringResource(R.string.big_cluster)
 -    val primeClusterName = stringResource(R.string.prime_cluster)
-+    Memory(state)
++    Limits(
++        state = state,
++        title = stringResource(R.string.kernel_cpu_limits),
++        switchTitle = stringResource(R.string.kernel_cpu_limits_switch),
++        setting = AxKernelManager.SETTING_CPU_LIMITS,
++        domains = state.clusters,
++    )
++    state.gpu?.let {
++        Limits(
++            state = state,
++            title = stringResource(R.string.kernel_gpu_limits),
++            switchTitle = stringResource(R.string.kernel_gpu_limits_switch),
++            setting = AxKernelManager.SETTING_GPU_LIMITS,
++            domains = listOf(it),
++        )
++    }
  
 -    val settingsClusters =
 -        (0 until resolvedClusterCount).map { index ->
@@ -297,6 +301,37 @@ index c61fd91..11960e9 100644
 -                minFreqKey = minFreqKey(index, resolvedClusterCount),
 -                maxFreqKey = maxFreqKey(index, resolvedClusterCount),
 -            )
++    val scheduler = state.control(AxKernelControl.TYPE_IO_SCHEDULER)
++    val congestion = state.control(AxKernelControl.TYPE_TCP_CONGESTION)
++    if (scheduler != null || congestion != null) {
++        val schedulerTitle = stringResource(R.string.kernel_io_scheduler)
++        val congestionTitle = stringResource(R.string.kernel_tcp_congestion)
++        PreferenceGroup(title = stringResource(R.string.kernel_storage_network)) {
++            scheduler?.let { choice(state, it, schedulerTitle) }
++            congestion?.let { choice(state, it, congestionTitle) }
+         }
+-    val kernelClusters = kernelControls.toCpuClusters()
+-    val clusters = kernelClusters.takeIf { it.isNotEmpty() } ?: settingsClusters
+-    val gpuMinControl =
+-        kernelControls.firstOrNull { it.type == AxKernelControl.TYPE_GPU_MIN_FREQ }
+-    val gpuMaxControl =
+-        kernelControls.firstOrNull { it.type == AxKernelControl.TYPE_GPU_MAX_FREQ }
++        Spacer(Modifier.height(16.dp))
++    }
+ 
+-    Column(
+-        modifier =
+-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+-    ) {
+-        Spacer(modifier = Modifier.height(8.dp))
++    Memory(state)
+ 
+-        clusters.forEach { cluster ->
+-            if (cluster.maxFreq > 0) {
+-                ClusterGroup(
+-                    cluster = cluster,
+-                    kernelManager = kernelManager,
+-                    onKernelControlsChanged = refreshKernelControls,
 +    var confirmReset by remember { mutableStateOf(false) }
 +    PreferenceGroup(title = stringResource(R.string.kernel_advanced)) {
 +        if (state.tunables.isNotEmpty()) {
@@ -305,34 +340,6 @@ index c61fd91..11960e9 100644
 +                    title = stringResource(R.string.kernel_io_tunables),
 +                    summary = stringResource(R.string.kernel_io_tunables_summary),
 +                    onClick = { onOpen(Page.IO_TUNABLES) },
-+                )
-+            }
-         }
--    val kernelClusters = kernelControls.toCpuClusters()
--    val clusters = kernelClusters.takeIf { it.isNotEmpty() } ?: settingsClusters
--    val gpuMinControl =
--        kernelControls.firstOrNull { it.type == AxKernelControl.TYPE_GPU_MIN_FREQ }
--    val gpuMaxControl =
--        kernelControls.firstOrNull { it.type == AxKernelControl.TYPE_GPU_MAX_FREQ }
--
--    Column(
--        modifier =
--            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
--    ) {
--        Spacer(modifier = Modifier.height(8.dp))
--
--        clusters.forEach { cluster ->
--            if (cluster.maxFreq > 0) {
--                ClusterGroup(
--                    cluster = cluster,
--                    kernelManager = kernelManager,
--                    onKernelControlsChanged = refreshKernelControls,
-+        if (state.governors.isNotEmpty()) {
-+            item {
-+                ClickablePreference(
-+                    title = stringResource(R.string.kernel_app_profiles),
-+                    summary = stringResource(R.string.kernel_app_profiles_summary),
-+                    onClick = { onOpen(Page.APP_PROFILES) },
                  )
 -                Spacer(modifier = Modifier.height(16.dp))
              }
@@ -344,6 +351,15 @@ index c61fd91..11960e9 100644
 -                maxControl = gpuMaxControl,
 -                kernelManager = kernelManager,
 -                onKernelControlsChanged = refreshKernelControls,
++        if (state.governors.isNotEmpty()) {
++            item {
++                ClickablePreference(
++                    title = stringResource(R.string.kernel_app_profiles),
++                    summary = stringResource(R.string.kernel_app_profiles_summary),
++                    onClick = { onOpen(Page.APP_PROFILES) },
++                )
++            }
++        }
 +        item {
 +            ClickablePreference(
 +                title = stringResource(R.string.kernel_reset),
@@ -401,7 +417,23 @@ index c61fd91..11960e9 100644
 -            secureFlow.putInt(cluster.minFreqKey, currentMaxFreq)
 -            AxKernelManager.setControlValue(cluster.minControl.id, currentMaxFreq)
 -            onKernelControlsChanged()
--        }
++private fun Memory(state: KernelManagerState) {
++    val algorithm = state.control(AxKernelControl.TYPE_ZRAM_ALGORITHM)
++    val size = state.control(AxKernelControl.TYPE_ZRAM_SIZE)
++    val swappiness = state.control(AxKernelControl.TYPE_SWAPPINESS)
++    if (algorithm == null && size == null && swappiness == null) return
++    val algorithmTitle = stringResource(R.string.kernel_zram_algorithm)
++    val sizeTitle = stringResource(R.string.kernel_zram_size)
++    val sizeOptions =
++        size?.valueLabels?.map { mb ->
++            val label =
++                if (mb.toInt() % 1024 == 0) {
++                    stringResource(R.string.kernel_size_gb, mb.toInt() / 1024)
++                } else {
++                    stringResource(R.string.kernel_size_mb, mb.toInt())
++                }
++            mb to if (mb == size.defaultText) stringResource(R.string.kernel_value_default, label) else label
+         }
 -    }
 -
 -    val effectiveMaxForMin = maxOf(currentMinFreq, currentMaxFreq)
@@ -423,23 +455,7 @@ index c61fd91..11960e9 100644
 -                        }
 -                    },
 -            )
-+private fun Memory(state: KernelManagerState) {
-+    val algorithm = state.control(AxKernelControl.TYPE_ZRAM_ALGORITHM)
-+    val size = state.control(AxKernelControl.TYPE_ZRAM_SIZE)
-+    val swappiness = state.control(AxKernelControl.TYPE_SWAPPINESS)
-+    if (algorithm == null && size == null && swappiness == null) return
-+    val algorithmTitle = stringResource(R.string.kernel_zram_algorithm)
-+    val sizeTitle = stringResource(R.string.kernel_zram_size)
-+    val sizeOptions =
-+        size?.valueLabels?.map { mb ->
-+            val label =
-+                if (mb.toInt() % 1024 == 0) {
-+                    stringResource(R.string.kernel_size_gb, mb.toInt() / 1024)
-+                } else {
-+                    stringResource(R.string.kernel_size_mb, mb.toInt())
-+                }
-+            mb to if (mb == size.defaultText) stringResource(R.string.kernel_value_default, label) else label
-         }
+-        }
 -        item {
 -            KernelFrequencyPreference(
 -                settingKey = cluster.maxFreqKey,
@@ -660,7 +676,7 @@ index c61fd91..11960e9 100644
 +private fun Limits(
 +    state: KernelManagerState,
 +    title: String,
-+    summary: String,
++    switchTitle: String,
 +    setting: String,
 +    domains: List<FrequencyDomain>,
  ) {
@@ -683,11 +699,7 @@ index c61fd91..11960e9 100644
 -    val effectiveMinForMax = minOf(currentMinFreq, currentMaxFreq)
 -
 -    PreferenceGroup(title = stringResource(R.string.gpu)) {
-+    val limited = domains.filter { it.min != null && it.max != null }
-+    if (limited.isEmpty()) return
-+    val on = state.limitsOn(setting)
-+    PreferenceGroup(title = title) {
-         item {
+-        item {
 -            KernelFrequencyPreference(
 -                settingKey = minControl.id,
 -                label = stringResource(R.string.minimum_frequency),
@@ -698,7 +710,11 @@ index c61fd91..11960e9 100644
 -                onCommit = { setKernelControl(kernelManager, minControl, it, onKernelControlsChanged) },
 -            )
 -        }
--        item {
++    val limited = domains.filter { it.min != null && it.max != null }
++    if (limited.isEmpty()) return
++    val on = state.limitsOn(setting)
++    PreferenceGroup(title = title) {
+         item {
 -            KernelFrequencyPreference(
 -                settingKey = maxControl.id,
 -                label = stringResource(R.string.maximum_frequency),
@@ -708,8 +724,8 @@ index c61fd91..11960e9 100644
 -                minSelectableFreq = effectiveMinForMax,
 -                onCommit = { setKernelControl(kernelManager, maxControl, it, onKernelControlsChanged) },
 +            SwitchPreference(
-+                title = stringResource(R.string.kernel_limits_switch),
-+                summary = summary,
++                title = switchTitle,
++                summary = stringResource(R.string.kernel_limits_summary),
 +                checked = on,
 +                onCheckedChange = { state.save(setting, if (it) null else "0") },
              )
@@ -786,7 +802,7 @@ index c61fd91..11960e9 100644
  }
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt
 new file mode 100644
-index 0000000..c628379
+index 0000000..68e2753
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt
 @@ -0,0 +1,167 @@
@@ -812,7 +828,10 @@ index 0000000..c628379
 +import androidx.compose.foundation.text.KeyboardOptions
 +import androidx.compose.material.icons.Icons
 +import androidx.compose.material.icons.outlined.Add
++import androidx.compose.material.icons.outlined.Delete
 +import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.OutlinedTextField
 +import androidx.compose.material3.Text
@@ -827,12 +846,10 @@ index 0000000..c628379
 +import androidx.compose.ui.text.input.KeyboardType
 +import com.android.axion.axionparts.R
 +import com.android.axion.compose.preferences.ClickablePreference
-+import com.android.axion.compose.preferences.ListPreference
 +import com.android.axion.compose.preferences.PreferenceGroup
 +import com.android.internal.kernel.AxKernelControl
 +
 +private val NUMBER = Regex("-?[0-9]{1,18}")
-+private const val REMOVE = ""
 +
 +/** The numbers of the active I/O scheduler. */
 +@Composable
@@ -919,9 +936,6 @@ index 0000000..c628379
 +internal fun AppProfiles(state: KernelManagerState, onAddApps: () -> Unit) {
 +    val packageManager = LocalContext.current.packageManager
 +    val profiles = state.appProfiles
-+    val options =
-+        state.profiles().map { it to profileName(it) } +
-+            (REMOVE to stringResource(R.string.kernel_app_profiles_remove))
 +    PreferenceGroup {
 +        item {
 +            ClickablePreference(
@@ -940,19 +954,21 @@ index 0000000..c628379
 +                            null
 +                        }
 +                    }
-+                ListPreference(
++                ProfileMenu(
 +                    title = app?.loadLabel(packageManager)?.toString() ?: packageName,
-+                    summary = profileName(profile),
++                    profiles = state.profiles(),
++                    chosen = profile,
++                    onChoose = { state.saveAppProfiles(profiles + (packageName to it)) },
 +                    iconDrawable = remember(app) { app?.loadIcon(packageManager) },
-+                    options = options,
-+                    value = profile,
-+                    onValueChange = {
-+                        state.saveAppProfiles(
-+                            if (it == REMOVE) profiles - packageName
-+                            else profiles + (packageName to it)
++                ) {
++                    IconButton(onClick = { state.saveAppProfiles(profiles - packageName) }) {
++                        Icon(
++                            Icons.Outlined.Delete,
++                            contentDescription = stringResource(R.string.kernel_app_profiles_remove),
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
 +                        )
-+                    },
-+                )
++                    }
++                }
 +            }
 +        }
 +    }
@@ -1151,10 +1167,10 @@ index 0000000..66c4db1
 +private const val APPLY_MS = 400L
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 new file mode 100644
-index 0000000..9d016bc
+index 0000000..840becd
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,182 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1173,40 +1189,42 @@ index 0000000..9d016bc
 +
 +package com.android.axion.axionparts.ui.screens.kernel
 +
-+import androidx.compose.animation.animateColorAsState
-+import androidx.compose.foundation.background
-+import androidx.compose.foundation.layout.Arrangement
++import android.graphics.drawable.Drawable
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.BoxWithConstraints
 +import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.IntrinsicSize
 +import androidx.compose.foundation.layout.Row
-+import androidx.compose.foundation.layout.Spacer
-+import androidx.compose.foundation.layout.fillMaxHeight
-+import androidx.compose.foundation.layout.fillMaxWidth
-+import androidx.compose.foundation.layout.height
-+import androidx.compose.foundation.layout.padding
-+import androidx.compose.foundation.layout.size
-+import androidx.compose.foundation.selection.selectable
-+import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.layout.width
 +import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.ArrowDropDown
 +import androidx.compose.material.icons.outlined.AutoAwesome
 +import androidx.compose.material.icons.outlined.BatterySaver
 +import androidx.compose.material.icons.outlined.Bolt
++import androidx.compose.material.icons.outlined.Check
 +import androidx.compose.material.icons.outlined.SettingsSuggest
 +import androidx.compose.material.icons.outlined.TrendingUp
 +import androidx.compose.material.icons.outlined.Tune
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
 +import androidx.compose.material3.Icon
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
-+import androidx.compose.ui.draw.clip
 +import androidx.compose.ui.graphics.vector.ImageVector
 +import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.selected
++import androidx.compose.ui.semantics.semantics
 +import androidx.compose.ui.unit.dp
 +import com.android.axion.axionparts.R
-+import com.android.axion.axionparts.ui.theme.ExpressiveShapes
++import com.android.axion.compose.preferences.BasePreference
 +import com.android.internal.kernel.AxKernelControl
 +import com.android.internal.kernel.AxKernelManager
 +
@@ -1250,7 +1268,7 @@ index 0000000..9d016bc
 +        }
 +    )
 +
-+private fun profileIcon(profile: String): ImageVector =
++internal fun profileIcon(profile: String): ImageVector =
 +    when (profile) {
 +        "performance" -> Icons.Outlined.Bolt
 +        "schedutil" -> Icons.Outlined.AutoAwesome
@@ -1260,62 +1278,72 @@ index 0000000..9d016bc
 +        else -> Icons.Outlined.SettingsSuggest
 +    }
 +
++/** A row that opens the list of profiles right below it, as wide as the row with [fullWidth]. */
 +@Composable
-+internal fun ProfileCards(state: KernelManagerState) {
-+    val chosen = state.shownProfile()
-+    val profiles = state.profiles() + AxKernelManager.PROFILE_CUSTOM
-+    Column(
-+        modifier = Modifier.selectableGroup(),
-+        verticalArrangement = Arrangement.spacedBy(8.dp),
-+    ) {
-+        profiles.chunked(2).forEach { row ->
-+            Row(
-+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-+                horizontalArrangement = Arrangement.spacedBy(8.dp),
-+            ) {
-+                row.forEach { profile ->
-+                    ProfileCard(
-+                        profile = profile,
-+                        selected = profile == chosen,
-+                        onClick = { state.save(AxKernelManager.SETTING_PROFILE, profile) },
-+                        modifier = Modifier.weight(1f).fillMaxHeight(),
++internal fun ProfileMenu(
++    title: String,
++    profiles: List<String>,
++    chosen: String,
++    onChoose: (String) -> Unit,
++    icon: ImageVector? = null,
++    iconDrawable: Drawable? = null,
++    fullWidth: Boolean = false,
++    action: @Composable () -> Unit = {},
++) {
++    var open by remember { mutableStateOf(false) }
++    BoxWithConstraints {
++        BasePreference(
++            title = title,
++            summary = profileName(chosen),
++            icon = icon,
++            iconDrawable = iconDrawable,
++            modifier = Modifier.clickable(role = Role.DropdownList) { open = true },
++            widget = {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Icon(
++                        Icons.Outlined.ArrowDropDown,
++                        contentDescription = null,
++                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
 +                    )
++                    action()
 +                }
++            },
++        )
++        DropdownMenu(
++            expanded = open,
++            onDismissRequest = { open = false },
++            modifier = if (fullWidth) Modifier.width(maxWidth) else Modifier,
++            shape = MaterialTheme.shapes.large,
++            containerColor = MaterialTheme.colorScheme.surfaceBright,
++            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
++        ) {
++            profiles.forEach { profile ->
++                DropdownMenuItem(
++                    text = {
++                        Column {
++                            Text(
++                                profileName(profile),
++                                style = MaterialTheme.typography.titleMedium,
++                            )
++                            Text(
++                                profileSummary(profile),
++                                style = MaterialTheme.typography.bodySmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            )
++                        }
++                    },
++                    leadingIcon = { Icon(profileIcon(profile), contentDescription = null) },
++                    trailingIcon = {
++                        if (profile == chosen) Icon(Icons.Outlined.Check, contentDescription = null)
++                    },
++                    modifier = Modifier.semantics { selected = profile == chosen },
++                    onClick = {
++                        open = false
++                        onChoose(profile)
++                    },
++                )
 +            }
 +        }
-+    }
-+}
-+
-+@Composable
-+private fun ProfileCard(
-+    profile: String,
-+    selected: Boolean,
-+    onClick: () -> Unit,
-+    modifier: Modifier,
-+) {
-+    val colors = MaterialTheme.colorScheme
-+    val container by
-+        animateColorAsState(
-+            if (selected) colors.primaryContainer else colors.surfaceBright,
-+            label = "profile",
-+        )
-+    val content = if (selected) colors.onPrimaryContainer else colors.onSurface
-+    Column(
-+        modifier =
-+            modifier
-+                .clip(ExpressiveShapes.medium)
-+                .background(container)
-+                .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-+                .padding(16.dp)
-+    ) {
-+        Icon(profileIcon(profile), contentDescription = null, Modifier.size(24.dp), content)
-+        Spacer(Modifier.height(12.dp))
-+        Text(profileName(profile), style = MaterialTheme.typography.titleMedium, color = content)
-+        Text(
-+            profileSummary(profile),
-+            style = MaterialTheme.typography.bodySmall,
-+            color = if (selected) content else colors.onSurfaceVariant,
-+        )
 +    }
 +}
 +

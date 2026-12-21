@@ -50,10 +50,10 @@ index 0000000..f562b68
 +        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
 +</vector>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 00e93f0..9fa9605 100644
+index f7e67b8..2cee356 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -490,6 +490,7 @@
+@@ -492,6 +492,7 @@
      <string name="mhz_format">%1$d MHz</string>
      
      <!-- Quick Settings Tile -->
@@ -217,7 +217,7 @@ index 0000000..da10a90
 +    }
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
-index 9d016bc..c81f12c 100644
+index 840becd..8348e83 100644
 --- a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 @@ -16,6 +16,7 @@
@@ -225,18 +225,18 @@ index 9d016bc..c81f12c 100644
  package com.android.axion.axionparts.ui.screens.kernel
  
 +import android.content.res.Resources
- import androidx.compose.animation.animateColorAsState
- import androidx.compose.foundation.background
- import androidx.compose.foundation.layout.Arrangement
-@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
+ import android.graphics.drawable.Drawable
+ import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.clickable
+@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
- import androidx.compose.ui.draw.clip
  import androidx.compose.ui.graphics.vector.ImageVector
 +import androidx.compose.ui.platform.LocalContext
  import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.semantics.Role
- import androidx.compose.ui.unit.dp
-@@ -68,18 +70,21 @@ internal fun KernelManagerState.profiles(): List<String> {
+ import androidx.compose.ui.semantics.selected
+@@ -70,18 +72,21 @@ internal fun KernelManagerState.profiles(): List<String> {
  
  /** The profile to show as chosen: the default is the preset with the same governor, if any. */
  internal fun KernelManagerState.shownProfile(): String =
