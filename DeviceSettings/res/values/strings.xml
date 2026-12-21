@@ -43,22 +43,27 @@
 
     <!-- Smart Sidebar File Dock -->
     <string name="dock_title">File Dock</string>
-    <string name="dock_summary">Drag and drop images, text, and links into the dock to stage them across apps</string>
-    <string name="dock_enable">Enable File Dock</string>
-    <string name="dock_enable_summary">Show a floating edge handle to quickly stage and drop content</string>
-    <string name="dock_empty_hint">Drag &amp; drop images, text, or links here to stage them\n\nHold any saved item to drag it into other apps</string>
+    <string name="dock_enable">File Dock</string>
+    <string name="dock_enable_summary">A handle on the screen edge: drop images, text or links on it to keep them, tap it to use them again</string>
+    <string name="dock_empty_hint">Drop images, text or links on the handle to save them here</string>
+    <string name="dock_empty_title">Nothing saved yet</string>
+    <string name="dock_item_image">Image</string>
+    <string name="dock_share">Share</string>
+    <string name="dock_open_failed">No app can open this</string>
+    <string name="dock_clear_confirm">Delete everything saved in File Dock?</string>
     <string name="dock_unsupported_format">Unsupported format. Only images (PNG, JPG, GIF, HEIC), text, and links are supported.</string>
     <string name="dock_clear_all">Clear all</string>
+    <string name="dock_clear_storage">Clear File Dock</string>
+    <plurals name="dock_items_saved">
+        <item quantity="one">%d item saved</item>
+        <item quantity="other">%d items saved</item>
+    </plurals>
     <string name="dock_copied_toast">Copied to clipboard</string>
-    <string name="dock_deleted_toast">Item removed</string>
     <string name="dock_saved_toast">Saved from %s</string>
-    <string name="dock_pasted_toast">Pasted to app</string>
-    <string name="dock_image_copied_toast">Image copied to clipboard \u2014 ready to paste</string>
-    <string name="dock_settings_title">File Dock Settings</string>
     <string name="dock_handle_position">Handle Screen Edge</string>
     <string name="dock_handle_position_summary">Place edge handle on the right or left edge</string>
-    <string name="dock_auto_fade">Auto-fade handle</string>
-    <string name="dock_auto_fade_summary">Dim the edge handle when idle to avoid screen distraction</string>
+    <string name="dock_auto_fade">Fade the handle when idle</string>
+    <string name="dock_auto_fade_summary">Dims the handle after a few seconds</string>
 
     <!-- Vibration control -->
     <string name="category_vibrator">Vibrator</string>
@@ -339,11 +344,6 @@
     <string name="dual_wifi_options">Options</string>
     <string name="dual_wifi_fast_title">Fast switch</string>
     <string name="dual_wifi_fast_summary">Checks your Wi-Fi every few seconds while you use the phone and moves apps to the backup within seconds when it stops working, instead of after about 2 minutes</string>
-    <string name="dual_wifi_save_title">Save battery when locked</string>
-    <string name="dual_wifi_save_summary">Turns off the backup Wi-Fi while the screen is off. It is back within seconds when you unlock.</string>
-    <string name="dual_wifi_activity">Recent activity</string>
-    <string name="dual_wifi_activity_empty">Nothing yet</string>
-    <string name="dual_wifi_log_backup_on">Backup connected: %1$s</string>
     <string name="dual_wifi_demand_title">Backup only when needed</string>
     <string name="dual_wifi_demand_summary">Connects the backup only when your Wi-Fi gets weak, slow or stops working, and keeps it 5 minutes after. Saves battery; the switch takes a little longer.</string>
     <string name="dual_wifi_hint_on_demand">Not needed now: your Wi-Fi is fine</string>
@@ -353,6 +353,11 @@
     <string name="dual_wifi_kind_separate">Separate internet: covers an internet outage too</string>
     <string name="dual_wifi_choice_hotspot">Hotspot or metered: only used if you pick it</string>
     <string name="dual_wifi_tile_on">On %1$s</string>
+    <string name="dual_wifi_save_title">Save battery when locked</string>
+    <string name="dual_wifi_save_summary">Turns off the backup Wi-Fi while the screen is off. It is back within seconds when you unlock.</string>
+    <string name="dual_wifi_activity">Recent activity</string>
+    <string name="dual_wifi_activity_empty">Nothing yet</string>
+    <string name="dual_wifi_log_backup_on">Backup connected: %1$s</string>
     <string name="dual_wifi_log_backup_off">Backup disconnected: %1$s</string>
     <string name="dual_wifi_log_fast">Main Wi-Fi not responding, checking it now</string>
     <string name="dual_wifi_toast_switched">Switched to %1$s</string>
