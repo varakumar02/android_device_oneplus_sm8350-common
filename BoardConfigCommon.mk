@@ -88,13 +88,19 @@ BOARD_KERNEL_CMDLINE := \
     iptable_raw.raw_before_defrag=1
 BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_KERNEL_PAGESIZE := 4096
-BOARD_KERNEL_SEPARATED_DTBO := true
 BOARD_KERNEL_CMDLINE += kpti=off
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
 BOARD_RAMDISK_USE_LZ4 := true
 TARGET_KERNEL_SOURCE := kernel/oneplus/sm8350
-TARGET_KERNEL_CONFIG := vendor/lahaina-qgki_defconfig
+TARGET_KERNEL_CONFIG := levion_defconfig
+TARGET_KERNEL_ADDITIONAL_FLAGS := CLANG_AUTOFDO_PROFILE=$(abspath $(TARGET_KERNEL_SOURCE))/gki/aarch64/afdo/kernel.afdo
 TARGET_KERNEL_NO_GCC := true
+# The bootloader expects these DTBs in this order. The kernel builds dtbo.img in the right order itself.
+TARGET_DTB_LIST_WILDCARD := \
+    vendor/oplus/lemonadev/lahaina-v2.1 \
+    vendor/oplus/lemonadev/lahaina \
+    vendor/oplus/lemonadev/lahaina-v2
+TARGET_NEEDS_DTBOIMAGE := true
 
 # Platform
 BOARD_USES_QCOM_HARDWARE := true
