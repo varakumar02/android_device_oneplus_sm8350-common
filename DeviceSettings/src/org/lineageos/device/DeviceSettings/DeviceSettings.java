@@ -16,6 +16,7 @@
 
 package org.lineageos.device.DeviceSettings;
 
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothCodecConfig;
@@ -46,6 +47,7 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import android.util.ArrayMap;
 import java.util.List;
 import java.util.Map;
+import org.lineageos.device.DeviceSettings.dock.DockDatabase;
 import org.lineageos.device.DeviceSettings.dock.SmartDockService;
 import org.lineageos.internal.util.FileUtils;
 import org.lineageos.device.DeviceSettings.bluetooth.CodecLockService;
@@ -202,6 +204,41 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
             });
         }
 
+        // File Dock: the service reads the fade setting when it starts
+        Preference dockFade = findPreference(SmartDockService.KEY_AUTO_FADE);
+        if (dockFade != null) {
+            dockFade.setOnPreferenceChangeListener((pref, value) -> {
+                Context context = getContext();
+                if (context != null && mDockSidebarEnableSwitch != null
+                        && mDockSidebarEnableSwitch.isChecked()) {
+                    Intent intent = new Intent(context, SmartDockService.class);
+                    context.stopService(intent);
+                    context.startService(intent);
+                }
+                return true;
+            });
+        }
+        Preference dockClear = findPreference("dock_clear_storage");
+        if (dockClear != null) {
+            updateDockClearSummary(dockClear);
+            dockClear.setOnPreferenceClickListener(pref -> {
+                new AlertDialog.Builder(getContext())
+                        .setTitle(R.string.dock_clear_storage)
+                        .setMessage(R.string.dock_clear_confirm)
+                        .setPositiveButton(R.string.dock_clear_all, (d, w) -> {
+                            DockDatabase.getInstance(getContext()).clearAll();
+                            updateDockClearSummary(pref);
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+                return true;
+            });
+        }
+    }
+
+    private void updateDockClearSummary(Preference pref) {
+        int count = DockDatabase.getInstance(getContext()).getItemCount();
+        pref.setSummary(getResources().getQuantityString(R.plurals.dock_items_saved, count, count));
     }
 
     private SwitchPreferenceCompat bindSwitchPref(String key, String sysfsPath) {

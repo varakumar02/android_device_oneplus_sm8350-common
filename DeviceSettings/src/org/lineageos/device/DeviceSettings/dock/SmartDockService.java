@@ -29,13 +29,13 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -48,13 +48,16 @@ import android.util.Log;
 import android.util.LruCache;
 import android.util.Patterns;
 import android.view.ContextThemeWrapper;
+import android.view.Display;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -66,6 +69,9 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.FileProvider;
 import androidx.preference.PreferenceManager;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.lineageos.device.DeviceSettings.DeviceSettingsActivity;
 import org.lineageos.device.DeviceSettings.R;
@@ -91,24 +97,41 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
     private View mShelfWindow;
     private boolean mIsShelfExpanded = false;
 
+    private int mRotation = -1;
     private int mScreenWidth;
     private int mScreenHeight;
+    private int mNaturalWidth;
+    private int mNaturalHeight;
     private float mLastTouchX;
     private float mLastTouchY;
-    private int mPillInitialY;
     private boolean mIsPillDragging = false;
-    private boolean mIsRightEdge = true;
+    private boolean mIsRightEdge = true;   // in portrait
     private boolean mAutoFade = true;
 
     private int mPillNormalWidth;
     private int mPillNormalHeight;
     private int mPillExpandedWidth;
     private int mPillExpandedHeight;
-    private int mPillCurrentY;
+    private int mPillCurrentY;   // in portrait
 
-    private View mImageViewerWindow;
-    private Bitmap mCurrentViewerBitmap;
-    private boolean mIsImageViewerOpen = false;
+    private final DisplayManager.DisplayListener mDisplayListener =
+            new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayChanged(int displayId) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                onScreenChanged();
+            }
+        }
+
+        @Override
+        public void onDisplayAdded(int displayId) {
+        }
+
+        @Override
+        public void onDisplayRemoved(int displayId) {
+        }
+    };
+
 
     private final LruCache<String, Bitmap> mThumbnailCache =
             new LruCache<String, Bitmap>((int) (Runtime.getRuntime().maxMemory() / 1024 / 8)) {
@@ -118,8 +141,6 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
                 }
             };
 
-    private List<DockDatabase.DayPage> mDayPages = new ArrayList<>();
-    private int mCurrentPageIndex = 0;
 
     private Handler mHandler = new Handler(Looper.getMainLooper());
     private SharedPreferences mPrefs;
@@ -160,16 +181,34 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         mDatabase.addListener(this);
 
         mWindowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        DisplayMetrics metrics = new DisplayMetrics();
-        mWindowManager.getDefaultDisplay().getRealMetrics(metrics);
-        mScreenWidth = metrics.widthPixels;
-        mScreenHeight = metrics.heightPixels;
+        readScreen();
 
         mIsRightEdge = "right".equals(mPrefs.getString(KEY_HANDLE_POSITION, "right"));
         mAutoFade = mPrefs.getBoolean(KEY_AUTO_FADE, true);
 
         dismissLegacyNotification();
         createPillHandle();
+        // Not onConfigurationChanged: turning from one landscape side to the other skips it.
+        getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener, mHandler);
+    }
+
+    /** Rotation, size and natural (portrait) size of the screen. True when one of them changed. */
+    private boolean readScreen() {
+        Display display = mWindowManager.getDefaultDisplay();
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        int rotation = display.getRotation();
+        if (rotation == mRotation && metrics.widthPixels == mScreenWidth
+                && metrics.heightPixels == mScreenHeight) {
+            return false;
+        }
+        mRotation = rotation;
+        mScreenWidth = metrics.widthPixels;
+        mScreenHeight = metrics.heightPixels;
+        boolean turned = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+        mNaturalWidth = turned ? mScreenHeight : mScreenWidth;
+        mNaturalHeight = turned ? mScreenWidth : mScreenHeight;
+        return true;
     }
 
     @Override
@@ -188,8 +227,8 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
 
     @Override
     public void onDestroy() {
+        getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
         mDatabase.removeListener(this);
-        dismissImageViewer();
         removePillHandle();
         removeShelfWindow();
         mThumbnailCache.evictAll();
@@ -212,26 +251,15 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         });
     }
 
-    @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        DisplayMetrics metrics = new DisplayMetrics();
-        mWindowManager.getDefaultDisplay().getRealMetrics(metrics);
-        mScreenWidth = metrics.widthPixels;
-        mScreenHeight = metrics.heightPixels;
-
-        if (mPillHandle != null) {
-            WindowManager.LayoutParams pillParams = getPillParams();
-            if (pillParams != null) {
-                mPillCurrentY = Math.max(100, Math.min(mScreenHeight - 300, mPillCurrentY));
-                pillParams.y = mPillCurrentY;
-                pillParams.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-                mWindowManager.updateViewLayout(mPillHandle, pillParams);
-            }
+    /** The handle keeps its spot on the glass; an open shelf is put upright next to it. */
+    private void onScreenChanged() {
+        if (!readScreen() || mPillHandle == null) {
+            return;
         }
-
-        if (mShelfWindow != null && mIsShelfExpanded) {
+        placePill(mIsActiveDragSession);
+        if (mShelfWindow != null) {
             populateShelfItems();
+            mWindowManager.updateViewLayout(mShelfWindow, getShelfParams());
         }
     }
 
@@ -274,8 +302,7 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         mPillExpandedWidth = (int) (84 * density);
         mPillExpandedHeight = (int) (180 * density);
 
-        int savedY = mPrefs.getInt(KEY_HANDLE_Y, mScreenHeight / 3);
-        mPillCurrentY = Math.max(100, Math.min(mScreenHeight - 300, savedY));
+        mPillCurrentY = clampPillY(mPrefs.getInt(KEY_HANDLE_Y, mNaturalHeight / 3));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 mPillNormalWidth,
@@ -285,16 +312,69 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-
-        params.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-        params.x = 0;
-        params.y = mPillCurrentY;
+        params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        setPillParams(params, false);
 
         setupPillTouchListener();
         setupPillDragListener();
 
         mWindowManager.addView(mPillHandle, params);
+        turnGrip();
         resetHandleFadeTimer();
+    }
+
+    private int clampPillY(int y) {
+        return Math.max(100, Math.min(mNaturalHeight - mPillNormalHeight - 100, y));
+    }
+
+    /** The screen edge the handle is on now: Gravity.LEFT, TOP, RIGHT or BOTTOM. */
+    private int pillEdge() {
+        switch (mRotation) {
+            case Surface.ROTATION_90: return mIsRightEdge ? Gravity.TOP : Gravity.BOTTOM;
+            case Surface.ROTATION_180: return mIsRightEdge ? Gravity.LEFT : Gravity.RIGHT;
+            case Surface.ROTATION_270: return mIsRightEdge ? Gravity.BOTTOM : Gravity.TOP;
+            default: return mIsRightEdge ? Gravity.RIGHT : Gravity.LEFT;
+        }
+    }
+
+    /** Where the handle is on the screen now: { x, y, width, height }. */
+    private int[] pillOnScreen(boolean expanded) {
+        int w = expanded ? mPillExpandedWidth : mPillNormalWidth;
+        int h = expanded ? mPillExpandedHeight : mPillNormalHeight;
+        int y = Math.max(40, mPillCurrentY - (h - mPillNormalHeight) / 2);
+        return DockGeometry.toScreen(mRotation, mNaturalWidth, mNaturalHeight,
+                mIsRightEdge ? mNaturalWidth - w : 0, y, w, h);
+    }
+
+    private void setPillParams(WindowManager.LayoutParams params, boolean expanded) {
+        int[] r = pillOnScreen(expanded);
+        params.gravity = Gravity.LEFT | Gravity.TOP;
+        params.x = r[0];
+        params.y = r[1];
+        params.width = r[2];
+        params.height = r[3];
+        // On the top edge the status bar would take the touches: stay right below it while it shows.
+        params.setFitInsetsTypes(pillEdge() == Gravity.TOP ? WindowInsets.Type.statusBars() : 0);
+    }
+
+    private void placePill(boolean expanded) {
+        WindowManager.LayoutParams params = getPillParams();
+        setPillParams(params, expanded);
+        mWindowManager.updateViewLayout(mPillHandle, params);
+        turnGrip();
+    }
+
+    /** The grip line runs along the edge. */
+    private void turnGrip() {
+        View grip = mPillHandle.findViewById(R.id.dock_pill_grip);
+        ViewGroup.LayoutParams lp = grip.getLayoutParams();
+        int length = Math.max(lp.width, lp.height);
+        int thickness = Math.min(lp.width, lp.height);
+        boolean lying = mRotation == Surface.ROTATION_90 || mRotation == Surface.ROTATION_270;
+        lp.width = lying ? length : thickness;
+        lp.height = lying ? thickness : length;
+        grip.setLayoutParams(lp);
     }
 
     private void removePillHandle() {
@@ -311,7 +391,6 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
                 case MotionEvent.ACTION_DOWN:
                     mLastTouchX = event.getRawX();
                     mLastTouchY = event.getRawY();
-                    mPillInitialY = getPillParams().y;
                     mIsPillDragging = false;
                     resetHandleFadeTimer();
                     return true;
@@ -324,7 +403,7 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
                     }
                     if (mIsPillDragging) {
                         WindowManager.LayoutParams params = getPillParams();
-                        params.gravity = Gravity.START | Gravity.TOP;
+                        params.setFitInsetsTypes(0);
                         params.x = (int) Math.max(0, Math.min(mScreenWidth - params.width, event.getRawX() - params.width / 2.0f));
                         params.y = (int) Math.max(40, Math.min(mScreenHeight - params.height - 40, event.getRawY() - params.height / 2.0f));
                         mWindowManager.updateViewLayout(mPillHandle, params);
@@ -333,7 +412,11 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
 
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    float swipeX = event.getRawX() - mLastTouchX;
+                    float[] down = DockGeometry.toNatural(mRotation, mNaturalWidth, mNaturalHeight,
+                            mLastTouchX, mLastTouchY);
+                    float[] up = DockGeometry.toNatural(mRotation, mNaturalWidth, mNaturalHeight,
+                            event.getRawX(), event.getRawY());
+                    float swipeX = up[0] - down[0];
                     boolean inwardSwipe = mIsRightEdge ? (swipeX < -20) : (swipeX > 20);
                     long touchDuration = event.getEventTime() - event.getDownTime();
 
@@ -341,9 +424,8 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
                         snapPillToEdge(mIsRightEdge, mPillCurrentY);
                         toggleShelfWindow();
                     } else {
-                        boolean newRightEdge = event.getRawX() >= (mScreenWidth / 2.0f);
-                        int newY = (int) Math.max(60, Math.min(mScreenHeight - mPillNormalHeight - 60, event.getRawY() - mPillNormalHeight / 2.0f));
-                        snapPillToEdge(newRightEdge, newY);
+                        snapPillToEdge(up[0] >= mNaturalWidth / 2.0f,
+                                clampPillY((int) (up[1] - mPillNormalHeight / 2.0f)));
                         playHapticTick();
                     }
                     resetHandleFadeTimer();
@@ -358,13 +440,7 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         mIsRightEdge = rightEdge;
         mPillCurrentY = y;
 
-        WindowManager.LayoutParams params = getPillParams();
-        params.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-        params.x = 0;
-        params.y = mPillCurrentY;
-        params.width = mPillNormalWidth;
-        params.height = mPillNormalHeight;
-        mWindowManager.updateViewLayout(mPillHandle, params);
+        placePill(false);
 
         mPrefs.edit()
                 .putString(KEY_HANDLE_POSITION, mIsRightEdge ? "right" : "left")
@@ -427,14 +503,7 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         mPillHandle.animate().cancel();
         mPillHandle.setAlpha(1.0f);
         mHandler.removeCallbacks(mFadeHandleTask);
-        WindowManager.LayoutParams params = getPillParams();
-        params.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-        params.x = 0;
-        params.width = mPillExpandedWidth;
-        params.height = mPillExpandedHeight;
-        int centerYOffset = (mPillExpandedHeight - mPillNormalHeight) / 2;
-        params.y = Math.max(40, mPillCurrentY - centerYOffset);
-        mWindowManager.updateViewLayout(mPillHandle, params);
+        placePill(true);
 
         View pillBody = mPillHandle.findViewById(R.id.dock_pill_body);
         View grip = mPillHandle.findViewById(R.id.dock_pill_grip);
@@ -451,13 +520,7 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         if (mPillHandle == null) return;
         mPillHandle.animate().cancel();
         mPillHandle.setAlpha(1.0f);
-        WindowManager.LayoutParams params = getPillParams();
-        params.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-        params.x = 0;
-        params.width = mPillNormalWidth;
-        params.height = mPillNormalHeight;
-        params.y = mPillCurrentY;
-        mWindowManager.updateViewLayout(mPillHandle, params);
+        placePill(false);
 
         View pillBody = mPillHandle.findViewById(R.id.dock_pill_body);
         View grip = mPillHandle.findViewById(R.id.dock_pill_grip);
@@ -469,16 +532,6 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         }
         if (grip != null) grip.setVisibility(View.VISIBLE);
         if (dropContainer != null) dropContainer.setVisibility(View.GONE);
-    }
-
-    private void updatePillY(int rawY) {
-        if (mPillHandle == null) return;
-        WindowManager.LayoutParams params = getPillParams();
-        int minY = 60;
-        int maxY = mScreenHeight - 200;
-        mPillCurrentY = Math.max(minY, Math.min(maxY, rawY));
-        params.y = mPillCurrentY;
-        mWindowManager.updateViewLayout(mPillHandle, params);
     }
 
     private WindowManager.LayoutParams getPillParams() {
@@ -497,36 +550,73 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         }
     }
 
-    private void expandShelfWindow() {
-        if (mShelfWindow != null) return;
-
-        mCurrentPageIndex = 0; // Always start on Today page when opening
-
-        Context themedContext = new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_DayNight);
-        LayoutInflater inflater = LayoutInflater.from(themedContext);
-        mShelfWindow = inflater.inflate(R.layout.dock_shelf_window, null);
-
+    /** The shelf's place: next to the handle, on the same edge, inside the screen. */
+    private WindowManager.LayoutParams getShelfParams() {
         float density = getResources().getDisplayMetrics().density;
-        int shelfWidth = (int) (180 * density);
-
+        int width = (int) (240 * density);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                shelfWidth,
+                width,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
+        int[] pill = pillOnScreen(false);
+        int margin = (int) (6 * density);
+        int edge = pillEdge();
+        if (edge == Gravity.TOP || edge == Gravity.BOTTOM) {
+            params.gravity = Gravity.LEFT | edge;
+            params.x = Math.max(margin, Math.min(mScreenWidth - width - margin,
+                    pill[0] + (pill[2] - width) / 2));
+            params.y = margin;
+        } else {
+            params.gravity = edge | Gravity.TOP;
+            params.x = margin;
+            int maxY = Math.max(0, mScreenHeight - (int) (560 * density));
+            params.y = Math.max((int) (24 * density),
+                    Math.min(maxY, pill[1] - (int) (40 * density)));
+        }
+        return params;
+    }
 
-        params.gravity = (mIsRightEdge ? Gravity.END : Gravity.START) | Gravity.TOP;
-        params.x = (int) (6 * density);
+    /** The shelf: a fixed panel next to the handle with one list of everything saved. */
+    private void expandShelfWindow() {
+        if (mShelfWindow != null) return;
 
-        int pillY = (mPillHandle != null) ? getPillParams().y : (mScreenHeight / 3);
-        int shelfY = pillY - (int) (40 * density);
-        int maxShelfY = Math.max(0, mScreenHeight - (int) (420 * density));
-        params.y = Math.max((int) (20 * density), Math.min(maxShelfY, shelfY));
+        Context themedContext = new ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_DayNight);
+        mShelfWindow = LayoutInflater.from(themedContext).inflate(R.layout.dock_shelf_window, null);
 
-        setupShelfViews();
+        View btnClose = mShelfWindow.findViewById(R.id.dock_shelf_btn_close);
+        View btnClear = mShelfWindow.findViewById(R.id.dock_shelf_btn_clear);
+        if (btnClose != null) btnClose.setOnClickListener(v -> collapseShelfWindow());
+        if (btnClear != null) btnClear.setOnClickListener(v -> showClearConfirmationDialog());
+
+        RecyclerView list = mShelfWindow.findViewById(R.id.dock_items_list);
+        list.setLayoutManager(new LinearLayoutManager(themedContext));
+        mAdapter = new ItemAdapter(themedContext);
+        list.setAdapter(mAdapter);
+        new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(0,
+                ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
+            @Override
+            public boolean onMove(RecyclerView rv, RecyclerView.ViewHolder vh,
+                    RecyclerView.ViewHolder target) {
+                return false;
+            }
+
+            @Override
+            public void onSwiped(RecyclerView.ViewHolder vh, int direction) {
+                int pos = vh.getBindingAdapterPosition();
+                if (pos < 0 || pos >= mItems.size()) return;
+                DockItem item = mItems.remove(pos);
+                mAdapter.notifyItemRemoved(pos);
+                if (item.thumbnailPath != null) {
+                    mThumbnailCache.remove(item.thumbnailPath);
+                }
+                mDatabase.deleteItem(item.id);   // listener refreshes the list
+                playHapticTick();
+            }
+        }).attachToRecyclerView(list);
 
         if (mShelfWindow instanceof DockShelfLayout) {
             DockShelfLayout shelf = (DockShelfLayout) mShelfWindow;
@@ -535,7 +625,6 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
             shelf.requestFocus();
             shelf.setOnBackPressedListener(this::collapseShelfWindow);
         }
-
         mShelfWindow.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
                 collapseShelfWindow();
@@ -544,145 +633,165 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
             return false;
         });
 
-        mWindowManager.addView(mShelfWindow, params);
+        populateShelfItems();
+        mWindowManager.addView(mShelfWindow, getShelfParams());
         mIsShelfExpanded = true;
         resetHandleFadeTimer();
     }
 
     private void collapseShelfWindow() {
-        dismissImageViewer();
-        if (mShelfWindow != null) {
-            mWindowManager.removeView(mShelfWindow);
-            mShelfWindow = null;
-        }
-        mIsShelfExpanded = false;
+        removeShelfWindow();
         resetHandleFadeTimer();
     }
 
     private void removeShelfWindow() {
-        dismissImageViewer();
         if (mShelfWindow != null) {
             mWindowManager.removeView(mShelfWindow);
             mShelfWindow = null;
         }
+        mAdapter = null;
         mIsShelfExpanded = false;
     }
 
-    private void setupShelfViews() {
-        if (mShelfWindow == null) return;
-
-        View btnClose = mShelfWindow.findViewById(R.id.dock_shelf_btn_close);
-        View btnClear = mShelfWindow.findViewById(R.id.dock_shelf_btn_clear);
-        View header = mShelfWindow.findViewById(R.id.dock_shelf_header);
-        ImageView btnPrev = mShelfWindow.findViewById(R.id.dock_day_btn_prev);
-        ImageView btnNext = mShelfWindow.findViewById(R.id.dock_day_btn_next);
-
-        if (btnClose != null) {
-            btnClose.setOnClickListener(v -> collapseShelfWindow());
-        }
-
-        if (btnClear != null) {
-            btnClear.setOnClickListener(v -> showClearConfirmationDialog());
-        }
-
-        if (btnPrev != null) {
-            btnPrev.setOnClickListener(v -> {
-                if (mCurrentPageIndex < mDayPages.size() - 1) {
-                    mCurrentPageIndex++;
-                    populateShelfItems();
-                    playHapticTick();
-                }
-            });
-        }
-
-        if (btnNext != null) {
-            btnNext.setOnClickListener(v -> {
-                if (mCurrentPageIndex > 0) {
-                    mCurrentPageIndex--;
-                    populateShelfItems();
-                    playHapticTick();
-                }
-            });
-        }
-
-        setupShelfDragReposition(header);
-        populateShelfItems();
-    }
-
     private void showClearConfirmationDialog() {
-        DockDatabase.DayPage page = (!mDayPages.isEmpty() && mCurrentPageIndex < mDayPages.size())
-                ? mDayPages.get(mCurrentPageIndex) : null;
-        List<DockItem> items = mDatabase.getItemsForPage(page);
-        if (items == null || items.isEmpty()) {
+        if (mDatabase.getItemCount() == 0) {
             return;
         }
-
         Context themedContext = new ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        AlertDialog.Builder builder = new AlertDialog.Builder(themedContext);
-        builder.setTitle(R.string.dock_clear_all);
-
-        String message = (page != null)
-                ? "Clear all items for " + page.label + "?"
-                : "Clear all items from File Dock?";
-        builder.setMessage(message);
-        builder.setPositiveButton(R.string.dock_clear_all, (dialog, which) -> {
-            if (page != null) {
-                mDatabase.clearPage(page);
-            } else {
-                mDatabase.clearAll();
-            }
-            Toast.makeText(this, R.string.dock_clear_all, Toast.LENGTH_SHORT).show();
-            playHapticTick();
-        });
-        builder.setNegativeButton(android.R.string.cancel, null);
-
-        AlertDialog dialog = builder.create();
+        AlertDialog dialog = new AlertDialog.Builder(themedContext)
+                .setTitle(R.string.dock_clear_all)
+                .setMessage(R.string.dock_clear_confirm)
+                .setPositiveButton(R.string.dock_clear_all, (d, which) -> {
+                    mThumbnailCache.evictAll();
+                    mDatabase.clearAll();
+                    playHapticTick();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         }
         dialog.show();
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private void setupShelfDragReposition(View header) {
-        if (header == null) return;
-        header.setOnTouchListener(new View.OnTouchListener() {
-            private int initialX, initialY;
-            private float touchX, touchY;
-            private boolean isMoving = false;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                if (mShelfWindow == null) return false;
-                WindowManager.LayoutParams params = (WindowManager.LayoutParams) mShelfWindow.getLayoutParams();
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        initialX = params.x;
-                        initialY = params.y;
-                        touchX = event.getRawX();
-                        touchY = event.getRawY();
-                        isMoving = false;
-                        return true;
-
-                    case MotionEvent.ACTION_MOVE:
-                        float dx = event.getRawX() - touchX;
-                        float dy = event.getRawY() - touchY;
-                        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-                            isMoving = true;
-                        }
-                        if (isMoving) {
-                            params.x = Math.max(0, mIsRightEdge ? (int) (initialX - dx) : (int) (initialX + dx));
-                            params.y = Math.max(20, (int) (initialY + dy));
-                            mWindowManager.updateViewLayout(mShelfWindow, params);
-                        }
-                        return true;
-
-                    case MotionEvent.ACTION_UP:
-                        return isMoving;
-                }
-                return false;
+    /** Reloads the list from the database (newest first) and the header count. */
+    private void populateShelfItems() {
+        if (mShelfWindow == null || mAdapter == null) return;
+        mItems.clear();
+        for (DockItem item : mDatabase.getAllItems()) {
+            if (item.type == DockItem.TYPE_IMAGE
+                    || (item.textContent != null && !item.textContent.trim().isEmpty())) {
+                mItems.add(item);
             }
+        }
+        mItems.sort((a, b) -> Long.compare(b.timestamp, a.timestamp));
+        mAdapter.notifyDataSetChanged();
+
+        int count = mItems.size();
+        View empty = mShelfWindow.findViewById(R.id.dock_shelf_empty);
+        RecyclerView list = mShelfWindow.findViewById(R.id.dock_items_list);
+        View btnClear = mShelfWindow.findViewById(R.id.dock_shelf_btn_clear);
+        TextView badge = mShelfWindow.findViewById(R.id.dock_shelf_badge);
+        empty.setVisibility(count == 0 ? View.VISIBLE : View.GONE);
+        list.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        btnClear.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        badge.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        badge.setText(String.valueOf(count));
+        // ponytail: rows counted as 66 dp each, 460 dp at most, then the list scrolls
+        float density = getResources().getDisplayMetrics().density;
+        ViewGroup.LayoutParams lp = list.getLayoutParams();
+        // In landscape fewer rows fit: 120 dp are for the header, the bars and the margins
+        int most = Math.min((int) (460 * density), mScreenHeight - (int) (120 * density));
+        lp.height = count * 66 * density > most ? most : ViewGroup.LayoutParams.WRAP_CONTENT;
+        list.setLayoutParams(lp);
+    }
+
+    private final List<DockItem> mItems = new ArrayList<>();
+    private ItemAdapter mAdapter;
+
+    private final class ItemAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final LayoutInflater mInflater;
+
+        ItemAdapter(Context themedContext) {
+            mInflater = LayoutInflater.from(themedContext);
+        }
+
+        @Override
+        public int getItemCount() {
+            return mItems.size();
+        }
+
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            return new RecyclerView.ViewHolder(
+                    mInflater.inflate(R.layout.dock_item_row, parent, false)) {};
+        }
+
+        @Override
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            bindRow(holder.itemView, mItems.get(position));
+        }
+    }
+
+    /** Icon, text and actions of one row. */
+    private void bindRow(View row, DockItem item) {
+        ImageView icon = row.findViewById(R.id.dock_row_icon);
+        TextView title = row.findViewById(R.id.dock_row_title);
+        TextView subtitle = row.findViewById(R.id.dock_row_subtitle);
+        View share = row.findViewById(R.id.dock_row_share);
+
+        String source = item.sourceLabel != null ? item.sourceLabel
+                : (item.sourcePackage != null ? item.sourcePackage : "");
+        subtitle.setText(source.isEmpty() ? item.getFormattedTime()
+                : source + " · " + item.getFormattedTime());
+
+        if (item.type == DockItem.TYPE_IMAGE) {
+            Bitmap bmp = loadThumbnailBitmap(item.thumbnailPath != null ? item.thumbnailPath : item.filePath);
+            if (bmp != null) {
+                icon.setImageBitmap(bmp);
+            } else {
+                icon.setImageResource(R.drawable.ic_dock_empty);
+            }
+            title.setText(R.string.dock_item_image);
+            row.setOnClickListener(v -> openImage(item));
+            share.setOnClickListener(v -> shareImage(item));
+        } else if (isWebUrl(item.textContent)) {
+            icon.setImageResource(R.drawable.ic_dock_link);
+            title.setText(extractDomain(item.textContent) + "\n" + item.textContent.trim());
+            row.setOnClickListener(v -> openWebLink(item.textContent));
+            share.setOnClickListener(v -> shareText(item.textContent));
+        } else {
+            Drawable appIcon = mContentManager.getAppIcon(item.sourcePackage);
+            if (appIcon != null) {
+                icon.setImageDrawable(appIcon);
+            } else {
+                icon.setImageResource(R.drawable.ic_dock_copy);
+            }
+            title.setText(item.textContent.trim());
+            row.setOnClickListener(v -> copyTextToClipboard(item.textContent));
+            share.setOnClickListener(v -> shareText(item.textContent));
+        }
+        row.setOnLongClickListener(v -> {
+            startDragOut(v, item);
+            return true;
         });
+    }
+
+    /** Opens an image in the user's gallery app. */
+    private void openImage(DockItem item) {
+        if (item.filePath == null) return;
+        File f = new File(item.filePath);
+        if (!f.exists()) return;
+        Uri uri = FileProvider.getUriForFile(this, DockFileProvider.AUTHORITY, f);
+        Intent intent = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, item.mimeType != null ? item.mimeType : "image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            collapseShelfWindow();
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.dock_open_failed, Toast.LENGTH_SHORT).show();
+        }
     }
 
     public static boolean isWebUrl(String text) {
@@ -729,523 +838,38 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         }
     }
 
-    private void calculateAndApplyShelfDimensions(List<DockItem> items) {
-        if (mShelfWindow == null) return;
-
-        float density = getResources().getDisplayMetrics().density;
-        int count = (items != null) ? items.size() : 0;
-
-        int imageCount = 0;
-        int linkCount = 0;
-        int textCount = 0;
-
-        if (items != null) {
-            for (DockItem item : items) {
-                if (item.type == DockItem.TYPE_IMAGE) {
-                    imageCount++;
-                } else if (item.type == DockItem.TYPE_TEXT && isWebUrl(item.textContent)) {
-                    linkCount++;
-                } else {
-                    textCount++;
-                }
-            }
-        }
-
-        int targetWidthDp;
-        int minHeightDp;
-        boolean isTallEmpty = false;
-
-        if (count == 0) {
-            // OnePlus Smart Sidebar empty state: tall, slender vertical profile
-            targetWidthDp = 180;
-            minHeightDp = 380;
-            isTallEmpty = true;
-        } else if (count == 1) {
-            // 1 item: slender vertical bar with comfortable height
-            targetWidthDp = (imageCount > 0) ? 200 : 190;
-            minHeightDp = 300;
-        } else if (count == 2) {
-            // 2 items: slender vertical bar
-            if (imageCount == 2) {
-                targetWidthDp = 205;
-            } else if (imageCount == 1) {
-                targetWidthDp = 200;
-            } else {
-                targetWidthDp = 190;
-            }
-            minHeightDp = 350;
-        } else {
-            // 3+ items
-            if (imageCount >= 2) {
-                // Multi-image gallery: widen to 250dp for 2-column grid layout
-                targetWidthDp = 250;
-                minHeightDp = 340;
-            } else if (linkCount == count) {
-                // All links: compact vertical list
-                targetWidthDp = 195;
-                minHeightDp = 320;
-            } else {
-                // Mixed text / notes
-                targetWidthDp = 210;
-                minHeightDp = 330;
-            }
-        }
-
-        int targetWidthPx = (int) (targetWidthDp * density);
-        int minHeightPx = (int) (minHeightDp * density);
-
-        View root = mShelfWindow.findViewById(R.id.dock_shelf_root);
-        if (root != null) {
-            root.setMinimumHeight(minHeightPx);
-        }
-
-        WindowManager.LayoutParams params = (WindowManager.LayoutParams) mShelfWindow.getLayoutParams();
-        if (params != null) {
-            params.width = targetWidthPx;
-            params.height = isTallEmpty ? minHeightPx : WindowManager.LayoutParams.WRAP_CONTENT;
-            params.x = (int) (6 * density);
-
-            int pillY = (mPillHandle != null) ? getPillParams().y : (mScreenHeight / 3);
-            int shelfY = pillY - (int) (40 * density);
-            int estimatedHeight = isTallEmpty ? minHeightPx : Math.min(minHeightPx + (int) (80 * density), (int) (mScreenHeight * 0.70f));
-            int maxShelfY = Math.max(20, mScreenHeight - estimatedHeight - (int) (40 * density));
-            params.y = Math.max((int) (24 * density), Math.min(maxShelfY, shelfY));
-
-            if (mShelfWindow.getParent() != null) {
-                mWindowManager.updateViewLayout(mShelfWindow, params);
-            }
-        }
-    }
-
-    private void populateShelfItems() {
-        if (mShelfWindow == null) return;
-
-        LinearLayout container = mShelfWindow.findViewById(R.id.dock_items_container);
-        ScrollView scrollView = mShelfWindow.findViewById(R.id.dock_shelf_scroll);
-        View emptyLayout = mShelfWindow.findViewById(R.id.dock_shelf_empty);
-        TextView emptyTitle = mShelfWindow.findViewById(R.id.dock_shelf_empty_title);
-        TextView emptyText = mShelfWindow.findViewById(R.id.dock_shelf_empty_text);
-        View btnClear = mShelfWindow.findViewById(R.id.dock_shelf_btn_clear);
-        TextView badgeView = mShelfWindow.findViewById(R.id.dock_shelf_badge);
-        TextView dayLabel = mShelfWindow.findViewById(R.id.dock_day_label);
-        ImageView btnPrev = mShelfWindow.findViewById(R.id.dock_day_btn_prev);
-        ImageView btnNext = mShelfWindow.findViewById(R.id.dock_day_btn_next);
-
-        if (container == null) return;
-        container.removeAllViews();
-
-        mDayPages = mDatabase.getAvailableDayPages();
-        if (mCurrentPageIndex >= mDayPages.size()) {
-            mCurrentPageIndex = Math.max(0, mDayPages.size() - 1);
-        }
-
-        DockDatabase.DayPage currentPage = !mDayPages.isEmpty() ? mDayPages.get(mCurrentPageIndex) : null;
-
-        if (dayLabel != null && currentPage != null) {
-            dayLabel.setText(currentPage.label);
-        }
-
-        if (btnPrev != null) {
-            boolean hasPrev = mCurrentPageIndex < mDayPages.size() - 1;
-            btnPrev.setEnabled(hasPrev);
-            btnPrev.setAlpha(hasPrev ? 1.0f : 0.25f);
-        }
-
-        if (btnNext != null) {
-            boolean hasNext = mCurrentPageIndex > 0;
-            btnNext.setEnabled(hasNext);
-            btnNext.setAlpha(hasNext ? 1.0f : 0.25f);
-        }
-
-        List<DockItem> items = mDatabase.getItemsForPage(currentPage);
-        int count = items.size();
-
-        if (btnClear != null) {
-            btnClear.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
-        }
-
-        if (badgeView != null) {
-            if (count > 0) {
-                badgeView.setVisibility(View.VISIBLE);
-                badgeView.setText(String.valueOf(count));
-            } else {
-                badgeView.setVisibility(View.GONE);
-            }
-        }
-
-        calculateAndApplyShelfDimensions(items);
-
-        if (count == 0) {
-            if (emptyLayout != null) {
-                if (currentPage != null && "Today".equals(currentPage.label)) {
-                    if (emptyTitle != null) emptyTitle.setText("File Dock Empty");
-                    if (emptyText != null) emptyText.setText(R.string.dock_empty_hint);
-                } else if (currentPage != null) {
-                    if (emptyTitle != null) emptyTitle.setText("No items for " + currentPage.label);
-                    if (emptyText != null) emptyText.setText("No content was staged on this day");
-                } else {
-                    if (emptyTitle != null) emptyTitle.setText("File Dock Empty");
-                    if (emptyText != null) emptyText.setText(R.string.dock_empty_hint);
-                }
-                emptyLayout.setVisibility(View.VISIBLE);
-            }
-            if (scrollView != null) scrollView.setVisibility(View.GONE);
-            return;
-        }
-
-        if (emptyLayout != null) emptyLayout.setVisibility(View.GONE);
-        if (scrollView != null) scrollView.setVisibility(View.VISIBLE);
-
-        Context themedContext = new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_DayNight);
-        LayoutInflater inflater = LayoutInflater.from(themedContext);
-        float density = getResources().getDisplayMetrics().density;
-
-        int imageCount = 0;
-        for (DockItem item : items) {
-            if (item.type == DockItem.TYPE_IMAGE) {
-                imageCount++;
-            }
-        }
-        boolean isMultiColumnImages = (count >= 3 && imageCount >= 2);
-
-        int i = 0;
-        while (i < items.size()) {
-            DockItem item = items.get(i);
-            if (item.type != DockItem.TYPE_IMAGE && (item.textContent == null || item.textContent.trim().isEmpty())) {
-                i++;
-                continue;
-            }
-            if (item.type == DockItem.TYPE_IMAGE) {
-                if (isMultiColumnImages) {
-                    DockItem nextItem = (i + 1 < items.size() && items.get(i + 1).type == DockItem.TYPE_IMAGE)
-                            ? items.get(i + 1) : null;
-
-                    LinearLayout row = new LinearLayout(themedContext);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    rowParams.bottomMargin = (int) (8 * density);
-                    row.setLayoutParams(rowParams);
-
-                    View tile1 = inflater.inflate(R.layout.dock_item_image_tile, row, false);
-                    LinearLayout.LayoutParams p1 = (LinearLayout.LayoutParams) tile1.getLayoutParams();
-                    p1.width = 0;
-                    p1.weight = 1f;
-                    p1.setMarginEnd((int) (4 * density));
-                    tile1.setLayoutParams(p1);
-                    bindImageTile(tile1, item, false);
-                    row.addView(tile1);
-
-                    if (nextItem != null) {
-                        View tile2 = inflater.inflate(R.layout.dock_item_image_tile, row, false);
-                        LinearLayout.LayoutParams p2 = (LinearLayout.LayoutParams) tile2.getLayoutParams();
-                        p2.width = 0;
-                        p2.weight = 1f;
-                        p2.setMarginStart((int) (4 * density));
-                        tile2.setLayoutParams(p2);
-                        bindImageTile(tile2, nextItem, false);
-                        row.addView(tile2);
-                        i += 2;
-                    } else {
-                        View spacer = new View(themedContext);
-                        LinearLayout.LayoutParams pSpacer = new LinearLayout.LayoutParams(0, 0, 1f);
-                        pSpacer.setMarginStart((int) (4 * density));
-                        spacer.setLayoutParams(pSpacer);
-                        row.addView(spacer);
-                        i += 1;
-                    }
-                    container.addView(row);
-                } else {
-                    View tile = inflater.inflate(R.layout.dock_item_image_tile, container, false);
-                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
-                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                    lp.bottomMargin = (int) (8 * density);
-                    tile.setLayoutParams(lp);
-                    bindImageTile(tile, item, true);
-                    container.addView(tile);
-                    i++;
-                }
-            } else if (item.type == DockItem.TYPE_TEXT && isWebUrl(item.textContent)) {
-                View linkCard = inflater.inflate(R.layout.dock_item_link, container, false);
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) linkCard.getLayoutParams();
-                lp.bottomMargin = (int) (8 * density);
-                linkCard.setLayoutParams(lp);
-                bindLinkCard(linkCard, item);
-                linkCard.setOnLongClickListener(v -> {
-                    startDragOut(v, item);
-                    return true;
-                });
-                container.addView(linkCard);
-                i++;
-            } else {
-                View card = inflater.inflate(R.layout.dock_item_text, container, false);
-                LinearLayout.LayoutParams cp = (LinearLayout.LayoutParams) card.getLayoutParams();
-                cp.bottomMargin = (int) (8 * density);
-                card.setLayoutParams(cp);
-                bindTextCard(card, item);
-                card.setOnLongClickListener(v -> {
-                    startDragOut(v, item);
-                    return true;
-                });
-                container.addView(card);
-                i++;
-            }
-        }
-    }
-
-    private void bindCommonCardHeader(View card, DockItem item) {
-        ImageView appIcon = card.findViewById(R.id.dock_item_app_icon);
-        TextView appName = card.findViewById(R.id.dock_item_app_name);
-        TextView timeView = card.findViewById(R.id.dock_item_time);
-
-        if (appIcon != null) {
-            Drawable ic = mContentManager.getAppIcon(item.sourcePackage);
-            if (ic != null) {
-                appIcon.setImageDrawable(ic);
-                appIcon.setVisibility(View.VISIBLE);
-            } else {
-                appIcon.setVisibility(View.GONE);
-            }
-        }
-
-        if (appName != null) {
-            appName.setText(item.sourceLabel != null ? item.sourceLabel : item.sourcePackage);
-        }
-
-        if (timeView != null) {
-            timeView.setText(item.getFormattedTime());
-        }
-    }
-
-    private void bindLinkCard(View card, DockItem item) {
-        bindCommonCardHeader(card, item);
-
-        TextView domainView = card.findViewById(R.id.dock_item_link_domain);
-        TextView urlView = card.findViewById(R.id.dock_item_link_url);
-        ImageView btnOpen = card.findViewById(R.id.dock_item_btn_open);
-        ImageView btnCopy = card.findViewById(R.id.dock_item_btn_copy);
-        ImageView btnShare = card.findViewById(R.id.dock_item_btn_share);
-        ImageView btnDelete = card.findViewById(R.id.dock_item_btn_delete);
-
-        String domain = extractDomain(item.textContent);
-        if (domainView != null) {
-            domainView.setText(domain);
-        }
-        if (urlView != null) {
-            urlView.setText(item.textContent);
-        }
-
-        card.setOnClickListener(v -> openWebLink(item.textContent));
-
-        if (btnOpen != null) {
-            btnOpen.setOnClickListener(v -> openWebLink(item.textContent));
-        }
-
-        if (btnCopy != null) {
-            btnCopy.setOnClickListener(v -> copyTextToClipboard(item.textContent));
-        }
-
-        if (btnShare != null) {
-            btnShare.setOnClickListener(v -> shareText(item.textContent));
-        }
-
-        if (btnDelete != null) {
-            btnDelete.setOnClickListener(v -> {
-                mDatabase.deleteItem(item.id);
-                Toast.makeText(this, R.string.dock_deleted_toast, Toast.LENGTH_SHORT).show();
-            });
-        }
-    }
-
-    private void bindTextCard(View card, DockItem item) {
-        bindCommonCardHeader(card, item);
-
-        TextView tvContent = card.findViewById(R.id.dock_item_text_content);
-        if (tvContent != null) {
-            tvContent.setText(item.textContent);
-        }
-
-        ImageView btnCopy = card.findViewById(R.id.dock_item_btn_copy);
-        ImageView btnShare = card.findViewById(R.id.dock_item_btn_share);
-        ImageView btnDelete = card.findViewById(R.id.dock_item_btn_delete);
-
-        // Tap card to paste directly into active app!
-        card.setOnClickListener(v -> pasteTextToActiveApp(item.textContent));
-
-        if (btnCopy != null) {
-            btnCopy.setOnClickListener(v -> copyTextToClipboard(item.textContent));
-        }
-
-        if (btnShare != null) {
-            btnShare.setOnClickListener(v -> shareText(item.textContent));
-        }
-
-        if (btnDelete != null) {
-            btnDelete.setOnClickListener(v -> {
-                mDatabase.deleteItem(item.id);
-                Toast.makeText(this, R.string.dock_deleted_toast, Toast.LENGTH_SHORT).show();
-            });
-        }
-    }
-
-    private void bindImageTile(View tile, DockItem item, boolean isFullWidth) {
-        ImageView appIcon = tile.findViewById(R.id.dock_item_app_icon);
-        TextView appName = tile.findViewById(R.id.dock_item_app_name);
-        ImageView ivPreview = tile.findViewById(R.id.dock_item_image_preview);
-        ImageView btnCopy = tile.findViewById(R.id.dock_item_btn_copy);
-        ImageView btnDelete = tile.findViewById(R.id.dock_item_btn_delete);
-
-        float density = getResources().getDisplayMetrics().density;
-        if (ivPreview != null && isFullWidth) {
-            ivPreview.getLayoutParams().height = (int) (105 * density);
-        }
-
-        if (appIcon != null) {
-            Drawable ic = mContentManager.getAppIcon(item.sourcePackage);
-            if (ic != null) {
-                appIcon.setImageDrawable(ic);
-                appIcon.setVisibility(View.VISIBLE);
-            } else {
-                appIcon.setVisibility(View.GONE);
-            }
-        }
-
-        if (appName != null) {
-            appName.setText(item.sourceLabel != null ? item.sourceLabel : item.sourcePackage);
-        }
-
-        if (ivPreview != null) {
-            String thumbPath = item.thumbnailPath != null ? item.thumbnailPath : item.filePath;
-            Bitmap bmp = loadThumbnailBitmap(thumbPath);
-            if (bmp != null) {
-                ivPreview.setImageBitmap(bmp);
-            }
-            ivPreview.setOnClickListener(v -> showInbuiltImageViewer(item));
-        }
-
-        tile.setOnClickListener(v -> showInbuiltImageViewer(item));
-
-        tile.setOnLongClickListener(v -> {
-            startDragOut(v, item);
-            return true;
-        });
-
-        if (btnCopy != null) {
-            btnCopy.setOnClickListener(v -> copyImageUriToClipboard(item));
-        }
-
-        if (btnDelete != null) {
-            btnDelete.setOnClickListener(v -> {
-                if (item.thumbnailPath != null) {
-                    mThumbnailCache.remove(item.thumbnailPath);
-                }
-                mDatabase.deleteItem(item.id);
-                Toast.makeText(this, R.string.dock_deleted_toast, Toast.LENGTH_SHORT).show();
-            });
-        }
-    }
-
-    private void bindImageCard(View card, DockItem item) {
-        bindCommonCardHeader(card, item);
-
-        ImageView ivPreview = card.findViewById(R.id.dock_item_image_preview);
-        if (ivPreview != null) {
-            String thumbPath = item.thumbnailPath != null ? item.thumbnailPath : item.filePath;
-            Bitmap bmp = loadThumbnailBitmap(thumbPath);
-            if (bmp != null) {
-                ivPreview.setImageBitmap(bmp);
-            }
-            ivPreview.setOnClickListener(v -> showInbuiltImageViewer(item));
-        }
-
-        ImageView btnCopy = card.findViewById(R.id.dock_item_btn_copy);
-        ImageView btnShare = card.findViewById(R.id.dock_item_btn_share);
-        ImageView btnDelete = card.findViewById(R.id.dock_item_btn_delete);
-
-        card.setOnClickListener(v -> showInbuiltImageViewer(item));
-
-        if (btnCopy != null) {
-            btnCopy.setOnClickListener(v -> copyImageUriToClipboard(item));
-        }
-
-        if (btnShare != null) {
-            btnShare.setOnClickListener(v -> shareImage(item));
-        }
-
-        if (btnDelete != null) {
-            btnDelete.setOnClickListener(v -> {
-                if (item.thumbnailPath != null) {
-                    mThumbnailCache.remove(item.thumbnailPath);
-                }
-                mDatabase.deleteItem(item.id);
-                Toast.makeText(this, R.string.dock_deleted_toast, Toast.LENGTH_SHORT).show();
-            });
-        }
-    }
-
-    private void pasteTextToActiveApp(String text) {
+    private void copyTextToClipboard(String text) {
         if (text == null) return;
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("dock_paste", text));
+            cm.setPrimaryClip(ClipData.newPlainText("dock_copy", text));
+            Toast.makeText(this, R.string.dock_copied_toast, Toast.LENGTH_SHORT).show();
+            playHapticTick();
         }
-        collapseShelfWindow();
-        playHapticTick();
-        mHandler.postDelayed(() -> {
-            boolean injected = injectPasteEvent();
-            if (injected) {
-                Toast.makeText(this, R.string.dock_pasted_toast, Toast.LENGTH_SHORT).show();
-            } else {
-                Toast.makeText(this, R.string.dock_copied_toast, Toast.LENGTH_SHORT).show();
-            }
-        }, 150);
     }
 
-    private void pasteImageToActiveApp(DockItem item) {
+    private void shareText(String text) {
+        if (text == null) return;
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TEXT, text);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(Intent.createChooser(intent, getString(R.string.dock_title))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void shareImage(DockItem item) {
         if (item.filePath == null) return;
         File f = new File(item.filePath);
         if (!f.exists()) return;
         Uri contentUri = FileProvider.getUriForFile(this, DockFileProvider.AUTHORITY, f);
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) {
-            String mime = item.mimeType != null ? item.mimeType : getContentResolver().getType(contentUri);
-            if (mime == null) mime = "image/jpeg";
-            ClipDescription desc = new ClipDescription(f.getName(), new String[]{mime, "image/*"});
-            ClipData.Item clipItem = new ClipData.Item(contentUri);
-            cm.setPrimaryClip(new ClipData(desc, clipItem));
-        }
-        collapseShelfWindow();
-        playHapticTick();
-        Toast.makeText(this, R.string.dock_image_copied_toast, Toast.LENGTH_SHORT).show();
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType(item.mimeType != null ? item.mimeType : "image/*");
+        intent.putExtra(Intent.EXTRA_STREAM, contentUri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(Intent.createChooser(intent, getString(R.string.dock_title))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-
-    private boolean injectPasteEvent() {
-        try {
-            android.hardware.input.InputManager im = getSystemService(android.hardware.input.InputManager.class);
-            if (im == null) return false;
-            long now = SystemClock.uptimeMillis();
-            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0);
-            KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0);
-            try {
-                java.lang.reflect.Method m = android.hardware.input.InputManager.class.getMethod(
-                        "injectInputEvent", android.view.InputEvent.class, int.class);
-                m.invoke(im, down, 0);
-                m.invoke(im, up, 0);
-                return true;
-            } catch (NoSuchMethodException e) {
-                im.injectInputEvent(down, 0);
-                im.injectInputEvent(up, 0);
-                return true;
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Failed to inject paste event: " + t.getMessage());
-            return false;
-        }
-    }
-
-    // =========================================================================
-    // Drag OUT Functionality (Cross-App Drop)
-    // =========================================================================
 
     private void startDragOut(View view, DockItem item) {
         ClipData clipData;
@@ -1293,160 +917,6 @@ public class SmartDockService extends Service implements DockDatabase.OnDataChan
         playHapticTick();
     }
 
-    // =========================================================================
-    // Quick Helper Actions
-    // =========================================================================
-
-    private void copyTextToClipboard(String text) {
-        if (text == null) return;
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("dock_copy", text));
-            Toast.makeText(this, R.string.dock_copied_toast, Toast.LENGTH_SHORT).show();
-            playHapticTick();
-        }
-    }
-
-    private void copyImageUriToClipboard(DockItem item) {
-        if (item.filePath == null) return;
-        File f = new File(item.filePath);
-        if (!f.exists()) return;
-        Uri contentUri = FileProvider.getUriForFile(this, DockFileProvider.AUTHORITY, f);
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) {
-            String mime = item.mimeType != null ? item.mimeType : getContentResolver().getType(contentUri);
-            if (mime == null) mime = "image/jpeg";
-            ClipDescription desc = new ClipDescription(f.getName(), new String[]{mime, "image/*"});
-            ClipData.Item clipItem = new ClipData.Item(contentUri);
-            cm.setPrimaryClip(new ClipData(desc, clipItem));
-            Toast.makeText(this, R.string.dock_copied_toast, Toast.LENGTH_SHORT).show();
-            playHapticTick();
-        }
-    }
-
-    private void shareText(String text) {
-        if (text == null) return;
-        Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TEXT, text);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(Intent.createChooser(intent, getString(R.string.dock_title))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    private void shareImage(DockItem item) {
-        if (item.filePath == null) return;
-        File f = new File(item.filePath);
-        if (!f.exists()) return;
-        Uri contentUri = FileProvider.getUriForFile(this, DockFileProvider.AUTHORITY, f);
-        Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType(item.mimeType != null ? item.mimeType : "image/*");
-        intent.putExtra(Intent.EXTRA_STREAM, contentUri);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(Intent.createChooser(intent, getString(R.string.dock_title))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    private void showInbuiltImageViewer(DockItem item) {
-        dismissImageViewer();
-
-        Context themedContext = new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_DayNight);
-        LayoutInflater inflater = LayoutInflater.from(themedContext);
-        mImageViewerWindow = inflater.inflate(R.layout.dock_image_viewer_popup, null);
-
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-
-        params.gravity = Gravity.CENTER;
-
-        if (mImageViewerWindow instanceof DockShelfLayout) {
-            DockShelfLayout viewerLayout = (DockShelfLayout) mImageViewerWindow;
-            viewerLayout.setFocusable(true);
-            viewerLayout.setFocusableInTouchMode(true);
-            viewerLayout.requestFocus();
-            viewerLayout.setOnBackPressedListener(this::dismissImageViewer);
-        }
-
-        View btnClose = mImageViewerWindow.findViewById(R.id.dock_viewer_btn_close);
-        View backdrop = mImageViewerWindow.findViewById(R.id.dock_viewer_backdrop);
-        if (btnClose != null) btnClose.setOnClickListener(v -> dismissImageViewer());
-        if (backdrop != null) backdrop.setOnClickListener(v -> dismissImageViewer());
-
-        ImageView appIcon = mImageViewerWindow.findViewById(R.id.dock_viewer_app_icon);
-        TextView titleView = mImageViewerWindow.findViewById(R.id.dock_viewer_title);
-        TextView subtitleView = mImageViewerWindow.findViewById(R.id.dock_viewer_subtitle);
-
-        if (appIcon != null) {
-            Drawable ic = mContentManager.getAppIcon(item.sourcePackage);
-            if (ic != null) {
-                appIcon.setImageDrawable(ic);
-                appIcon.setVisibility(View.VISIBLE);
-            } else {
-                appIcon.setVisibility(View.GONE);
-            }
-        }
-
-        if (titleView != null) {
-            titleView.setText(item.sourceLabel != null ? item.sourceLabel : getString(R.string.dock_title));
-        }
-
-        if (subtitleView != null) {
-            subtitleView.setText(item.getFormattedTime());
-        }
-
-        ImageView imageView = mImageViewerWindow.findViewById(R.id.dock_viewer_image);
-        String imagePath = item.filePath != null ? item.filePath : item.thumbnailPath;
-        if (imageView != null && imagePath != null) {
-            mCurrentViewerBitmap = decodeSampledBitmap(imagePath, mScreenWidth, mScreenHeight);
-            if (mCurrentViewerBitmap != null) {
-                imageView.setImageBitmap(mCurrentViewerBitmap);
-            }
-        }
-
-        ImageView btnCopy = mImageViewerWindow.findViewById(R.id.dock_viewer_btn_copy);
-        ImageView btnShare = mImageViewerWindow.findViewById(R.id.dock_viewer_btn_share);
-        View btnPaste = mImageViewerWindow.findViewById(R.id.dock_viewer_btn_paste);
-
-        if (btnCopy != null) {
-            btnCopy.setOnClickListener(v -> copyImageUriToClipboard(item));
-        }
-        if (btnShare != null) {
-            btnShare.setOnClickListener(v -> shareImage(item));
-        }
-        if (btnPaste != null) {
-            btnPaste.setOnClickListener(v -> {
-                dismissImageViewer();
-                pasteImageToActiveApp(item);
-            });
-        }
-
-        mWindowManager.addView(mImageViewerWindow, params);
-        mIsImageViewerOpen = true;
-        playHapticTick();
-    }
-
-    private void dismissImageViewer() {
-        if (mImageViewerWindow != null) {
-            try {
-                ImageView iv = mImageViewerWindow.findViewById(R.id.dock_viewer_image);
-                if (iv != null) iv.setImageDrawable(null);
-                mWindowManager.removeView(mImageViewerWindow);
-            } catch (Throwable t) {
-                Log.w(TAG, "Error removing viewer window", t);
-            }
-            mImageViewerWindow = null;
-        }
-        if (mCurrentViewerBitmap != null && !mCurrentViewerBitmap.isRecycled()) {
-            mCurrentViewerBitmap.recycle();
-            mCurrentViewerBitmap = null;
-        }
-        mIsImageViewerOpen = false;
-    }
 
     private Bitmap loadThumbnailBitmap(String path) {
         if (path == null) return null;
