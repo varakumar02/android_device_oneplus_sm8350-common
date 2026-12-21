@@ -27,12 +27,10 @@
     <uses-permission android:name="lineageos.permission.HARDWARE_ABSTRACTION_ACCESS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
-    <!-- NetworkBandsFragment (band lock): setAllowedNetworkTypesForReason() /
-         setSystemSelectionChannels() need MODIFY_PHONE_STATE; getServiceState()
-         and the detailed CellInfo/CellIdentity/PhysicalChannelConfig reads need
-         READ_PHONE_STATE / READ_PRECISE_PHONE_STATE; getAllCellInfo() and the
-         LocationManager provider check need ACCESS_FINE_LOCATION /
-         ACCESS_COARSE_LOCATION. -->
+    <!-- Band lock (BandAuto, BandLockFragment): setAllowedNetworkTypesForReason() /
+         setSystemSelectionChannels() need MODIFY_PHONE_STATE; PhysicalChannelConfig
+         needs READ_PRECISE_PHONE_STATE; the serving cell's area code in ServiceState
+         needs ACCESS_FINE_LOCATION. -->
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
@@ -122,6 +120,10 @@
 
         <service
             android:name=".network.Smart5gService"
+            android:exported="false" />
+
+        <service
+            android:name=".network.BandAuto"
             android:exported="false" />
 
         <service

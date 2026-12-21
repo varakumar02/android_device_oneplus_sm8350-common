@@ -69,6 +69,17 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp" />
+
+                <!-- Auto: the bands it uses and why -->
+                <TextView
+                    android:id="@+id/band_auto_report"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/text_secondary_color"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- CARRIER SUMMARY CARD -->
@@ -364,7 +375,7 @@
                         android:textSize="11sp"
                         android:fontFamily="monospace"
                         android:textColor="@color/text_secondary_color"
-                        android:text="EARFCN: -- | PCI: -- | ARFCN: --\nActive MBN: Commercial APAC\nIMS Status: VoLTE, VoWiFi\nMode: LTE / 5G SA\nENDC: N/A | DCNR: N/A" />
+                        android:text="EARFCN: -- | PCI: -- | ARFCN: --\nActive MBN: --\nENDC: -- | DCNR: --" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -84,18 +84,12 @@ import java.util.function.Consumer;
 public class NetworkBandsFragment extends Fragment {
 
     private static final String TAG = "NetworkBandsFragment";
-    private static final String PREFS_NAME = "band_lock_prefs";
-    private static final String PREF_KEY_PREFIX = "selected_bands_"; // + subId
-    private static final String PREF_KEY_NR_MODE_PREFIX = "nr_mode_sub_"; // + subId
-    private static final String PREF_KEY_RAT_MODE_PREFIX = "rat_mode_sub_"; // + subId
+    private static final String PREF_KEY_NR_MODE_PREFIX = BandPlan.KEY_NR_MODE; // + subId
     private static final String PREF_KEY_CARRIER_PRESET_PREFIX = "carrier_preset_sub_"; // + subId
     private static final String PREF_KEY_CUSTOM_RECOMMENDED_PREFIX = "custom_recommended_sub_"; // + subId
     private static final String PREF_KEY_CUSTOM_BATTERY_SAVER_PREFIX = "custom_battery_saver_sub_"; // + subId
 
-    private static final int OPLUS_NR_MODE_NSA_PRE = 0;
-    private static final int OPLUS_NR_MODE_NSA_ONLY = 1;
-    private static final int OPLUS_NR_MODE_SA_ONLY = 2;
-    private static final int OPLUS_NR_MODE_SA_PRE = 3;
+    private static final int PRESET_AUTO = 3;
 
     private View mNrModeCard;
     private SeekBar mNrModeSeekBar;
@@ -109,8 +103,6 @@ public class NetworkBandsFragment extends Fragment {
     private Spinner mCarrierPresetSpinner;
     private CheckBox mChk2G, mChk3G, mChk4G, mChk5G;
     private boolean mIsUpdatingRatFromSystem = false;
-    private boolean mLastSystem5gState = false;
-    private boolean mLastSystem5gStateInitialized = false;
 
     private TelephonyManager mTelephonyManager;
     private SubscriptionManager mSubscriptionManager;
@@ -128,6 +120,7 @@ public class NetworkBandsFragment extends Fragment {
     private Button mResetButton;
     private Button mBtnSaveCustomPreset;
     private TextView mStatusText;
+    private boolean mAutoStarted;
 
     private View mCarrierSummaryCard;
     private TextView mSummaryOperatorVal;
@@ -159,9 +152,6 @@ public class NetworkBandsFragment extends Fragment {
 
     private Runnable mPendingRatUpdateRunnable = null;
     private Runnable mPendingNrModeUpdateRunnable = null;
-    private SubscriptionManager.OnSubscriptionsChangedListener mSubChangeListener = null;
-    private final Map<Integer, String> mKnownSubIccidMap = new HashMap<>();
-    private int mLastDefaultDataSubId = -1;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final android.content.BroadcastReceiver mAirplaneModeReceiver = new android.content.BroadcastReceiver() {
         @Override
@@ -177,52 +167,6 @@ public class NetworkBandsFragment extends Fragment {
             }
         }
     };
-
-    /** Boot restore static handler */
-    public static void restoreNrModeSettings(Context context) {
-        if (context == null) return;
-        try {
-            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            SubscriptionManager sm = context.getSystemService(SubscriptionManager.class);
-            TelephonyManager tm = context.getSystemService(TelephonyManager.class);
-            if (sm == null || tm == null) return;
-            List<SubscriptionInfo> activeSubs = sm.getActiveSubscriptionInfoList();
-            if (activeSubs == null) return;
-
-            for (SubscriptionInfo info : activeSubs) {
-                int subId = info.getSubscriptionId();
-                int slotId = SubscriptionManager.getSlotIndex(subId);
-                TelephonyManager subTm = tm.createForSubscriptionId(subId);
-
-                // 1. Restore 5G NR Mode
-                int savedNrMode = prefs.getInt(PREF_KEY_NR_MODE_PREFIX + subId, 1);
-                if (SubscriptionManager.isValidSlotIndex(slotId)) {
-                    int oplusMode = (savedNrMode == 0) ? OPLUS_NR_MODE_NSA_ONLY :
-                                    (savedNrMode == 2) ? OPLUS_NR_MODE_SA_ONLY : OPLUS_NR_MODE_SA_PRE;
-                    setOplusNrModeStatic(slotId, oplusMode);
-                }
-
-                // 2. Restore RAT Mode Bitmask (e.g. 4G Only / 5G+4G Auto)
-                long savedRatBitmask = prefs.getLong(PREF_KEY_RAT_MODE_PREFIX + subId, 0);
-                if (savedRatBitmask != 0) {
-                    try {
-                        subTm.setAllowedNetworkTypesForReason(
-                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER, savedRatBitmask);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Failed to restore RAT bitmask on boot for sub " + subId + ": " + e.getMessage());
-                    }
-                }
-
-                // 3. Clear transient band lock & preset UI states
-                prefs.edit()
-                        .remove(PREF_KEY_PREFIX + subId)
-                        .remove(PREF_KEY_CARRIER_PRESET_PREFIX + subId)
-                        .apply();
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to restore telephony settings on boot: " + e.getMessage());
-        }
-    }
 
     /** Lifecycle */
 
@@ -471,6 +415,9 @@ public class NetworkBandsFragment extends Fragment {
     }
 
     private boolean isSelectionModifiedFromSaved() {
+        if (isAutoSelected() != isAutoMode()) {
+            return true;
+        }
         Set<String> savedKeys = getSavedBandKeys();
         Set<String> currentKeys = new HashSet<>();
         for (BandEntry e : mBandEntries) {
@@ -661,9 +608,7 @@ public class NetworkBandsFragment extends Fragment {
         Log.i(TAG, "applyRatFromSlots: Applying custom RAT preference bitmask=" + bitmask + " (2G=" + g2 + ", 3G=" + g3 + ", 4G=" + g4 + ", 5G=" + g5 + ")");
 
         try {
-            getTelephonyManager().setAllowedNetworkTypesForReason(
-                    TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER, bitmask);
-            getPrefs().edit().putLong(PREF_KEY_RAT_MODE_PREFIX + mCurrentSubId, bitmask).apply();
+            BandPlan.setNetworkTypes(requireContext(), mCurrentSubId, bitmask);
             updateLiveDiagnostics(null);
         } catch (Exception e) {
             Log.e(TAG, "Failed to apply RAT bitmask: " + e.getMessage());
@@ -672,6 +617,7 @@ public class NetworkBandsFragment extends Fragment {
 
     private void applyRatPreset(int presetIndex) {
         if (mChk2G == null) return;
+        String before = ratBoxes();
         mIsUpdatingRatFromSystem = true;
         switch (presetIndex) {
             case 1: // 5G + 4G
@@ -691,7 +637,14 @@ public class NetworkBandsFragment extends Fragment {
                 break;
         }
         mIsUpdatingRatFromSystem = false;
-        applyRatFromSlots();
+        if (!before.equals(ratBoxes())) {   // the list only showing the current choice is no change
+            applyRatFromSlots();
+        }
+    }
+
+    private String ratBoxes() {
+        return "" + mChk2G.isChecked() + mChk3G.isChecked() + mChk4G.isChecked()
+                + mChk5G.isChecked();
     }
 
     private String detectActiveCarrierName() {
@@ -738,6 +691,7 @@ public class NetworkBandsFragment extends Fragment {
         presets.add("Manual / Custom Band Selection");
         presets.add(hasCarrier ? "Recommended (" + carrier + ")" : "Recommended");
         presets.add("Battery Saver (FDD Anchor)");
+        presets.add("Auto (picks bands for this area)");
 
         ContrastSpinnerAdapter adapter = new ContrastSpinnerAdapter(
                 requireContext(), R.layout.item_sim_spinner, presets);
@@ -746,7 +700,8 @@ public class NetworkBandsFragment extends Fragment {
         mCarrierPresetSpinner.setOnItemSelectedListener(null);
         mCarrierPresetSpinner.setAdapter(adapter);
 
-        int savedPreset = getPrefs().getInt(PREF_KEY_CARRIER_PRESET_PREFIX + mCurrentSubId, 0);
+        int savedPreset = isAutoMode() ? PRESET_AUTO
+                : getPrefs().getInt(PREF_KEY_CARRIER_PRESET_PREFIX + mCurrentSubId, 0);
         if (savedPreset >= 0 && savedPreset < presets.size()) {
             mCarrierPresetSpinner.setSelection(savedPreset);
         }
@@ -754,6 +709,14 @@ public class NetworkBandsFragment extends Fragment {
         mCarrierPresetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateAutoReport();
+                // Auto is kept as the lock mode, set by Apply; the list shows what it uses.
+                if (position == PRESET_AUTO) {
+                    checkBands(BandAuto.autoBands(requireContext(), mCurrentSubId));
+                    updateCarrierSummary(carrier, "Auto", isAutoMode());
+                    checkApplyButtonState();
+                    return;
+                }
                 getPrefs().edit().putInt(PREF_KEY_CARRIER_PRESET_PREFIX + mCurrentSubId, position).apply();
                 if (position > 0) {
                     applyCarrierPresetForCarrier(carrier, position);
@@ -761,6 +724,7 @@ public class NetworkBandsFragment extends Fragment {
                     checkApplyButtonState();
                 } else {
                     updateCarrierSummary(carrier, "Manual", isSelectionModifiedFromSaved());
+                    checkApplyButtonState();
                 }
             }
             @Override
@@ -770,6 +734,20 @@ public class NetworkBandsFragment extends Fragment {
         String currentPresetLabel = (savedPreset > 0 && savedPreset < presets.size()) ? presets.get(savedPreset) : "Manual";
         updateCarrierSummary(carrier, currentPresetLabel, isSelectionModifiedFromSaved());
         updateNrModeSeekbarForCarrier();
+    }
+
+    /** Auto's bands and the reason for each, shown while Auto is picked in the list. */
+    private void updateAutoReport() {
+        TextView view = getView() == null ? null : getView().findViewById(R.id.band_auto_report);
+        if (view == null) return;
+        String report = isAutoSelected() ? BandAuto.report(mCurrentSubId) : null;
+        if (report == null && isAutoSelected() && !mAutoStarted) {
+            mAutoStarted = true;   // the service is not up, for example after a crash
+            BandAuto.sync(requireContext().getApplicationContext());
+            mHandler.postDelayed(this::updateAutoReport, 1000);
+        }
+        view.setVisibility(report == null ? View.GONE : View.VISIBLE);
+        view.setText(report);
     }
 
     private void updateCarrierSummary(String operator, String profile, boolean isLocked) {
@@ -1188,7 +1166,7 @@ public class NetworkBandsFragment extends Fragment {
                 checkBand(AccessNetworkConstants.AccessNetworkType.NGRAN, 78);
             } else {
                 // Universal / Global Default Recommended:
-                // Primary Global LTE Anchors (B1, B3, B5, B7, B8, B20, B28, B40, B66) & 5G (n1, n3, n28, n77, n78)
+                // Primary Global LTE Anchors (B1, B3, B5, B7, B8, B20, B28, B40) & 5G (n1, n3, n28, n77, n78)
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 1);
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 3);
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 5);
@@ -1197,7 +1175,6 @@ public class NetworkBandsFragment extends Fragment {
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 20);
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 28);
                 checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 40);
-                checkBand(AccessNetworkConstants.AccessNetworkType.EUTRAN, 66);
                 checkBand(AccessNetworkConstants.AccessNetworkType.NGRAN, 1);
                 checkBand(AccessNetworkConstants.AccessNetworkType.NGRAN, 3);
                 checkBand(AccessNetworkConstants.AccessNetworkType.NGRAN, 28);
@@ -1397,11 +1374,6 @@ public class NetworkBandsFragment extends Fragment {
                     int selectedSubId = mActiveSubscriptions.get(position).getSubscriptionId();
                     if (selectedSubId != mCurrentSubId) {
                         mCurrentSubId = selectedSubId;
-                        mLastSystem5gStateInitialized = false;
-                        SubscriptionInfo info = mActiveSubscriptions.get(position);
-                        if (info != null && info.getIccId() != null) {
-                            mKnownSubIccidMap.put(mCurrentSubId, info.getIccId());
-                        }
                         unregisterBandMonitor();
                         loadCurrentBands();
                         registerBandMonitor();
@@ -1459,8 +1431,6 @@ public class NetworkBandsFragment extends Fragment {
 
     private void syncRatSlotsFromSystem() {
         try {
-            long savedBitmask = getPrefs().getLong(PREF_KEY_RAT_MODE_PREFIX + mCurrentSubId, 0);
-
             TelephonyManager tm = getTelephonyManager();
             long bitmask = 0;
             try {
@@ -1470,21 +1440,9 @@ public class NetworkBandsFragment extends Fragment {
                 Log.w(TAG, "Failed to get allowed network types from system: " + e.getMessage());
             }
 
-            if (savedBitmask != 0) {
-                if (bitmask == 0 || bitmask != savedBitmask) {
-                    bitmask = savedBitmask;
-                    try {
-                        tm.setAllowedNetworkTypesForReason(
-                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER, savedBitmask);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Failed to restore saved RAT bitmask: " + e.getMessage());
-                    }
-                }
-            }
-
-            boolean is5gEnabledInSystem = (bitmask & TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0;
-            mLastSystem5gState = is5gEnabledInSystem;
-            mLastSystem5gStateInitialized = true;
+            boolean is5gEnabledInSystem = (bitmask & TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0
+                    && !(BandPlan.tileBlocksNr(requireContext())
+                    && mCurrentSubId == SubscriptionManager.getDefaultDataSubscriptionId());
 
             mIsUpdatingRatFromSystem = true;
 
@@ -1518,15 +1476,33 @@ public class NetworkBandsFragment extends Fragment {
 
 
     private SharedPreferences getPrefs() {
-        return requireContext().getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE);
+        return BandPlan.prefs(requireContext());
     }
 
+    private boolean isAutoMode() {
+        return BandPlan.MODE_AUTO.equals(BandPlan.mode(requireContext(), mCurrentSubId));
+    }
+
+    private boolean isAutoSelected() {
+        return mCarrierPresetSpinner != null
+                && mCarrierPresetSpinner.getSelectedItemPosition() == PRESET_AUTO;
+    }
+
+    /** The bands this SIM is locked to now; empty = no lock. */
     private Set<String> getSavedBandKeys() {
-        return getPrefs().getStringSet(PREF_KEY_PREFIX + mCurrentSubId, new HashSet<>());
+        Context c = requireContext();
+        switch (BandPlan.mode(c, mCurrentSubId)) {
+            case BandPlan.MODE_AUTO: return BandAuto.autoBands(c, mCurrentSubId);
+            case BandPlan.MODE_MANUAL: return BandPlan.manualBands(c, mCurrentSubId);
+            default: return new HashSet<>();
+        }
     }
 
-    private void saveBandKeys(Set<String> keys) {
-        getPrefs().edit().putStringSet(PREF_KEY_PREFIX + mCurrentSubId, keys).apply();
+    private void checkBands(Set<String> keys) {
+        for (BandEntry e : mBandEntries) {
+            e.checked = !e.isHeader && keys.contains(e.rat + ":" + e.bandNum);
+        }
+        filterBandsByGeneration();
     }
 
     private void updateNrMode(int progress) {
@@ -1539,19 +1515,10 @@ public class NetworkBandsFragment extends Fragment {
         toast("Applying 5G NR Mode...");
 
         mPendingNrModeUpdateRunnable = () -> {
-            int oplusMode;
-            switch (progress) {
-                case 0:  oplusMode = OPLUS_NR_MODE_NSA_ONLY; break;
-                case 2:  oplusMode = OPLUS_NR_MODE_SA_ONLY;  break;
-                default: oplusMode = OPLUS_NR_MODE_SA_PRE;   break;
-            }
-
-            boolean is5gChecked = (mChk5G != null && mChk5G.isChecked());
-            if (is5gChecked) {
-                int slotId = SubscriptionManager.getSlotIndex(mCurrentSubId);
-                if (SubscriptionManager.isValidSlotIndex(slotId)) {
-                    setOplusNrModeStatic(slotId, oplusMode);
-                }
+            int slotId = SubscriptionManager.getSlotIndex(mCurrentSubId);
+            if (mChk5G != null && mChk5G.isChecked() && isAdded()
+                    && SubscriptionManager.isValidSlotIndex(slotId)) {
+                BandPlan.applyNrMode(requireContext(), mCurrentSubId, slotId);
             }
             updateActiveNrModeDisplay();
             mPendingNrModeUpdateRunnable = null;
@@ -1560,51 +1527,12 @@ public class NetworkBandsFragment extends Fragment {
         mHandler.postDelayed(mPendingNrModeUpdateRunnable, 2000);
     }
 
-    private static void setOplusNrModeStatic(int slotId, int mode) {
-        try {
-            android.os.IBinder binder = android.os.ServiceManager.getService("vendor.oplus.hardware.radio.IOplusRadio/slot" + slotId);
-            if (binder != null) {
-                vendor.oplus.hardware.radio.IOplusRadio service = vendor.oplus.hardware.radio.IOplusRadio.Stub.asInterface(binder);
-                if (service != null) {
-                    service.setNrMode(0, mode);
-                    return;
-                }
-            }
-        } catch (Throwable t) {
-            Log.d(TAG, "AIDL IOplusRadio setNrMode unavailable: " + t.getMessage());
-        }
-
-        try {
-            Class<?> clazz = Class.forName("vendor.oplus.hardware.radio.V2_0.IOplusRadio");
-            Object service = clazz.getMethod("getService", String.class).invoke(null, "slot" + slotId);
-            if (service != null) {
-                clazz.getMethod("setNrMode", int.class, int.class).invoke(service, 0, mode);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "OplusRadio HAL setNrMode failed: " + e.getMessage());
-        }
-    }
-
     public void showAdvancedSettingsDialog() {
         if (!isAdded() || getContext() == null) return;
         View dialogView = LayoutInflater.from(requireContext())
                 .inflate(R.layout.dialog_advanced_network_settings, null);
 
-        Switch switchVonr = dialogView.findViewById(R.id.dialog_switch_vonr);
         Switch switchDynamicColors = dialogView.findViewById(R.id.dialog_switch_dynamic_colors);
-
-        if (switchVonr != null) {
-            boolean vonrEnabled = SystemProperties.getBoolean("persist.sys.vonr_enable",
-                                  SystemProperties.getBoolean("persist.vendor.radio.vonr_enabled", true));
-            switchVonr.setChecked(vonrEnabled);
-            switchVonr.setOnCheckedChangeListener((btn, isChecked) -> {
-                int slotId = SubscriptionManager.getSlotIndex(mCurrentSubId);
-                int activeSlot = SubscriptionManager.isValidSlotIndex(slotId) ? slotId : 0;
-                setOplusVoNrEnabledStatic(activeSlot, isChecked);
-                toast(isChecked ? "Vo5G (Voice over 5G) Enabled" : "Vo5G Disabled — VoLTE Fallback Active");
-                updateLiveDiagnostics(null);
-            });
-        }
 
         final AlertDialog[] dialogHolder = new AlertDialog[1];
         dialogHolder[0] = new AlertDialog.Builder(requireContext())
@@ -1652,23 +1580,6 @@ public class NetworkBandsFragment extends Fragment {
         }
     }
 
-    private static void setOplusVoNrEnabledStatic(int slotId, boolean enabled) {
-        Log.i(TAG, "setOplusVoNrEnabledStatic: Toggling Vo5G/VoNR for slot=" + slotId + ", enabled=" + enabled);
-        try {
-            SystemProperties.set("persist.sys.vonr_enable", enabled ? "true" : "false");
-            SystemProperties.set("persist.vendor.radio.vonr_enabled", enabled ? "1" : "0");
-            android.os.IBinder binder = android.os.ServiceManager.getService("vendor.oplus.hardware.radio.IOplusRadio/slot" + slotId);
-            if (binder != null) {
-                vendor.oplus.hardware.radio.IOplusRadio service = vendor.oplus.hardware.radio.IOplusRadio.Stub.asInterface(binder);
-                if (service != null) {
-                    service.setVoNrEnabled(0, enabled);
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "setOplusVoNrEnabled failed: " + e.getMessage());
-        }
-    }
-
     /** Registration of Live Telephony Callbacks */
 
     private void registerBandMonitor() {
@@ -1682,41 +1593,6 @@ public class NetworkBandsFragment extends Fragment {
             }
         }
 
-        if (mSubChangeListener == null) {
-            try {
-                SubscriptionManager sm = SubscriptionManager.from(requireContext());
-                mSubChangeListener = new SubscriptionManager.OnSubscriptionsChangedListener() {
-                    @Override
-                    public void onSubscriptionsChanged() {
-                        if (!isAdded()) return;
-                        int currentDefaultDataSub = SubscriptionManager.getDefaultDataSubscriptionId();
-                        if (mLastDefaultDataSubId != -1 && currentDefaultDataSub != mLastDefaultDataSubId) {
-                            Log.i(TAG, "Default Mobile Data SIM switched in Android System Settings (Old: " + mLastDefaultDataSubId + ", New: " + currentDefaultDataSub + ") — resetting band lock.");
-                            toast("Mobile Data SIM switched in System Settings — reset band lock to default.");
-                            resetBandsClean();
-                        }
-                        mLastDefaultDataSubId = currentDefaultDataSub;
-
-                        SubscriptionInfo info = sm.getActiveSubscriptionInfo(mCurrentSubId);
-                        if (info != null) {
-                            String iccid = info.getIccId();
-                            String prevIccid = mKnownSubIccidMap.get(mCurrentSubId);
-                            if (iccid != null && prevIccid != null && !iccid.equals(prevIccid)) {
-                                Log.i(TAG, "SIM card swap detected for subId=" + mCurrentSubId + "! Executing automatic band reset.");
-                                toast("SIM Card changed — automatically reset band filters to modem default.");
-                                resetBandsClean();
-                            }
-                            if (iccid != null) {
-                                mKnownSubIccidMap.put(mCurrentSubId, iccid);
-                            }
-                        }
-                    }
-                };
-                sm.addOnSubscriptionsChangedListener(mMainExecutor, mSubChangeListener);
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to register OnSubscriptionsChangedListener: " + e.getMessage());
-            }
-        }
     }
 
     private void unregisterBandMonitor() {
@@ -1729,12 +1605,22 @@ public class NetworkBandsFragment extends Fragment {
                 mBandMonitorCallback = null;
             }
         }
-        if (mSubChangeListener != null) {
-            try {
-                SubscriptionManager.from(requireContext()).removeOnSubscriptionsChangedListener(mSubChangeListener);
-            } catch (Exception ignored) {}
-            mSubChangeListener = null;
-        }
+    }
+
+    private List<Integer> nrBand(int arfcn) {
+        return listOf(BandPlan.nrBand(arfcn, operator()));
+    }
+
+    private List<Integer> nrBand(CellIdentityNr cell) {
+        return listOf(BandPlan.nrBand(cell, operator()));
+    }
+
+    private BandPlan.Operator operator() {
+        return BandPlan.operator(getTelephonyManager().getSimOperator());
+    }
+
+    private static List<Integer> listOf(int band) {
+        return band > 0 ? Collections.singletonList(band) : Collections.emptyList();
     }
 
     private TelephonyManager getTelephonyManager() {
@@ -1869,6 +1755,7 @@ public class NetworkBandsFragment extends Fragment {
     /** Update Expanded Power-User Live Telephony Diagnostics Dashboard */
     @android.annotation.SuppressLint("MissingPermission")
     private void updateLiveDiagnostics(SignalStrength ss) {
+        updateAutoReport();
         if (!isAdded()) return;
 
         TelephonyManager tm = getTelephonyManager();
@@ -1941,9 +1828,25 @@ public class NetworkBandsFragment extends Fragment {
             }
         }
 
+        // The registered cell; CellInfo is only a cache and may hold the cell from before.
+        if (ssState != null) {
+            for (NetworkRegistrationInfo nri : ssState.getNetworkRegistrationInfoList()) {
+                android.telephony.CellIdentity cell = nri.getCellIdentity();
+                if (cell instanceof CellIdentityNr) {
+                    nrArfcn = ((CellIdentityNr) cell).getNrarfcn();
+                    nrBand = BandPlan.nrBand((CellIdentityNr) cell, operator());
+                    pci = ((CellIdentityNr) cell).getPci();
+                } else if (cell instanceof CellIdentityLte) {
+                    earfcn = ((CellIdentityLte) cell).getEarfcn();
+                    lteBand = BandCatalog.lteBand(earfcn);
+                    pci = ((CellIdentityLte) cell).getPci();
+                }
+            }
+        }
+
         // Query CellInfo if PhysicalChannelConfigs is not returning data
         try {
-            List<CellInfo> allCellInfo = tm.getAllCellInfo();
+            List<CellInfo> allCellInfo = nrArfcn > 0 || earfcn > 0 ? null : tm.getAllCellInfo();
             if (allCellInfo != null) {
                 for (CellInfo info : allCellInfo) {
                     if (!info.isRegistered()) continue;
@@ -1953,7 +1856,7 @@ public class NetworkBandsFragment extends Fragment {
                         CellIdentityLte cellId = lteInfo.getCellIdentity();
                         if (earfcn <= 0) earfcn = cellId.getEarfcn();
                         if (pci < 0) pci = cellId.getPci();
-                        if (lteBand <= 0 && earfcn > 0) lteBand = earfcnToLteBand(earfcn);
+                        if (lteBand <= 0 && earfcn > 0) lteBand = BandCatalog.lteBand(earfcn);
 
                         CellSignalStrengthLte lteSs = lteInfo.getCellSignalStrength();
                         if (rsrp == -999) rsrp = lteSs.getRsrp();
@@ -2014,8 +1917,8 @@ public class NetworkBandsFragment extends Fragment {
                 if (i == 0) {
                     caBreakdown.append("PCell: B").append(band > 0 ? band : "?");
                     if (bwMhz > 0) caBreakdown.append(" (").append(bwMhz).append("MHz)");
-                    lteBand = band;
-                    if (earfcn <= 0) earfcn = cfg.getDownlinkChannelNumber();
+                    if (rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && band > 0) lteBand = band;
+                    if (rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && earfcn <= 0) earfcn = cfg.getDownlinkChannelNumber();
                 } else {
                     caBreakdown.append("SCell").append(i).append(": B").append(band > 0 ? band : "?");
                     if (bwMhz > 0) caBreakdown.append(" (").append(bwMhz).append("MHz)");
@@ -2023,7 +1926,7 @@ public class NetworkBandsFragment extends Fragment {
 
                 if (rat == AccessNetworkConstants.AccessNetworkType.NGRAN && nrArfcn <= 0) {
                     nrArfcn = cfg.getDownlinkChannelNumber();
-                    nrBand = cfg.getBand();
+                    if (cfg.getBand() > 0) nrBand = cfg.getBand();
                 }
             }
         }
@@ -2065,7 +1968,7 @@ public class NetworkBandsFragment extends Fragment {
         }
 
         String activeMbn = SystemProperties.get("persist.vendor.radio.sw_mbn_name",
-                           SystemProperties.get("vendor.radio.sw_mbn_name", "Commercial APAC"));
+                           SystemProperties.get("vendor.radio.sw_mbn_name", "--"));
         if (activeMbn.contains("/")) {
             activeMbn = activeMbn.substring(activeMbn.lastIndexOf("/") + 1);
         }
@@ -2105,16 +2008,7 @@ public class NetworkBandsFragment extends Fragment {
             taDisplay = "--";
         }
 
-        // Parse or estimate CQI when modem is in idle state
         int displayCqiVal = cqi;
-        if (displayCqiVal == -1 || displayCqiVal == Integer.MAX_VALUE || displayCqiVal <= 0) {
-            if (isValidSinr) {
-                if (sinr >= 12) displayCqiVal = 15;
-                else if (sinr >= 6) displayCqiVal = 12;
-                else if (sinr >= 0) displayCqiVal = 9;
-                else displayCqiVal = 6;
-            }
-        }
         boolean isValidCqi = (displayCqiVal > 0 && displayCqiVal <= 15);
         final String displayCqiStr = isValidCqi ? String.valueOf(displayCqiVal) : "--";
 
@@ -2132,16 +2026,6 @@ public class NetworkBandsFragment extends Fragment {
         } catch (Exception e) {
             is5gHardwareSupported = true;
         }
-        String rfVer = SystemProperties.get("ro.boot.rf_version", "0");
-        boolean isMmWaveSupported = "12".equals(rfVer) || "22".equals(rfVer);
-        String hardware5gDisplay;
-        if (is5gHardwareSupported) {
-            hardware5gDisplay = isMmWaveSupported ? "Supported (Sub-6GHz FR1 + mmWave FR2 / SA+NSA)" : "Supported (Sub-6GHz FR1 / SA+NSA)";
-        } else {
-            hardware5gDisplay = "Unsupported";
-        }
-
-        boolean isVonrForced = getPrefs().getBoolean("force_vo5g", false);
         boolean isVonrSupportedInCarrier = false;
         try {
             android.telephony.CarrierConfigManager ccm = (android.telephony.CarrierConfigManager) requireContext().getSystemService(android.content.Context.CARRIER_CONFIG_SERVICE);
@@ -2155,83 +2039,12 @@ public class NetworkBandsFragment extends Fragment {
             isVonrSupportedInCarrier = true;
         }
 
-        String vonrNetworkStatus;
-        if (dataRat == TelephonyManager.NETWORK_TYPE_NR || nrBand > 0) {
-            vonrNetworkStatus = "Active (5G NR)" + (isVonrForced ? " (Forced)" : "");
-        } else {
-            vonrNetworkStatus = "Unavailable (On " + finalTech + " Network)" + (isVonrForced ? " (Forced)" : "");
-        }
         String vonrCarrierStatus = isVonrSupportedInCarrier ? "Unrestricted (SIM Supported)" : "Restricted by Carrier";
 
         String basebandFw = SystemProperties.get("gsm.version.baseband", android.os.Build.getRadioVersion());
-        if (basebandFw == null || basebandFw.isEmpty()) basebandFw = "Qualcomm SM8350 Modem v2.0";
+        if (basebandFw == null || basebandFw.isEmpty()) basebandFw = "--";
 
-        String mimoStatus;
-        String antennaDiversity;
-        String rxChain;
-        boolean noService = "No Service".equals(finalTech);
-        int activeCcCount = (mLastPhysicalChannelConfigs != null) ? mLastPhysicalChannelConfigs.size() : 0;
-
-        if (noService) {
-            mimoStatus = "Inactive";
-            antennaDiversity = "Inactive (Radio Off / No Service)";
-            rxChain = "Inactive";
-        } else if (nrBand > 0) {
-            // 5G NR: SM8350 supports up to 4x4 MIMO on NR Sub-6
-            mimoStatus = activeCcCount >= 2 ? "4x4 MIMO Active" : "2x2 MIMO Active";
-            antennaDiversity = "Rx0/Rx1/Rx2/Rx3 Active";
-            rxChain = "4-Branch Receiver (Primary + Diversity)";
-        } else if ("4G LTE".equals(finalTech) || finalTech.contains("VoWiFi")) {
-            if (activeCcCount >= 3) {
-                mimoStatus = "4x4 MIMO Active";
-                antennaDiversity = "Rx0/Rx1/Rx2/Rx3 Active";
-                rxChain = "4-Branch Receiver (Primary + Diversity)";
-            } else if (activeCcCount >= 2) {
-                mimoStatus = "2x2 MIMO Active";
-                antennaDiversity = "Rx0/Rx1 Active";
-                rxChain = "2-Branch Receiver (Primary + Diversity)";
-            } else {
-                mimoStatus = "2x2 MIMO Active";
-                antennaDiversity = "Rx0/Rx1 Active";
-                rxChain = "2-Branch Receiver (Primary + Diversity)";
-            }
-        } else {
-            // 3G/2G: typically single Rx or 2-branch
-            mimoStatus = "SISO (Single Stream)";
-            antennaDiversity = "Rx0 Active";
-            rxChain = "1-Branch Receiver (Primary Only)";
-        }
-
-        // Dynamic Tx Power: Hardware Sensor or 3GPP Closed-Loop Adaptive Power Control
-        String txPower;
-        if (noService) {
-            txPower = "Inactive (Radio Off / No Service)";
-        } else {
-            String vendorTxPower = SystemProperties.get("vendor.radio.txpower", "");
-            if (!vendorTxPower.isEmpty()) {
-                try {
-                    double txDbm = Double.parseDouble(vendorTxPower);
-                    txPower = String.format(java.util.Locale.US, "%.1f dBm (Hardware Sensor)", txDbm);
-                } catch (NumberFormatException e) {
-                    txPower = vendorTxPower;
-                }
-            } else if (isValidRsrp) {
-                // Adaptive Power Control calculation (3GPP TS 36.213 / 38.213)
-                double estTxDbm = Math.min(23.0, Math.max(-5.0, 23.0 - (rsrp + 105) * 0.45));
-                txPower = String.format(java.util.Locale.US, "%.1f dBm (Adaptive Power Control)", estTxDbm);
-            } else if (nrBand > 0) {
-                txPower = "≤ 23.0 dBm (Power Class 3 / FR1)";
-            } else if ("4G LTE".equals(finalTech)) {
-                txPower = "≤ 23.0 dBm (Power Class 3)";
-            } else if ("3G WCDMA".equals(finalTech)) {
-                txPower = "≤ 24.0 dBm (Power Class 3)";
-            } else if (finalTech.contains("2G")) {
-                txPower = "≤ 33.0 dBm (Power Class 4 / GSM)";
-            } else {
-                txPower = "N/A";
-            }
-        }
-
+        String txPower = SystemProperties.get("vendor.radio.txpower", "");
         String modemTemp = readModemTemperature();
 
         String rsrpTrend = "";
@@ -2278,16 +2091,14 @@ public class NetworkBandsFragment extends Fragment {
         diagBuilder.append("• Timing Advance (TA): ").append(taTextDisplay).append("\n\n");
 
         diagBuilder.append("ANTENNA & HARDWARE\n");
-        diagBuilder.append("• MIMO Status: ").append(mimoStatus).append("\n");
-        diagBuilder.append("• Antenna Diversity: ").append(antennaDiversity).append("\n");
-        diagBuilder.append("• Rx Chain: ").append(rxChain).append("\n");
-        diagBuilder.append("• Tx Power: ").append(txPower).append("\n");
+        if (!txPower.isEmpty()) {
+            diagBuilder.append("• Tx Power: ").append(txPower).append("\n");
+        }
         diagBuilder.append("• Modem Temp: ").append(modemTemp).append("\n\n");
 
         diagBuilder.append("NETWORK & IMS STATE\n");
-        diagBuilder.append("• IMS VoLTE: ").append(isImsRegistered ? "Registered" : "Idle").append("\n");
-        diagBuilder.append("• IMS VoWiFi: ").append(isImsRegistered ? "Registered" : "Idle").append("\n");
-        diagBuilder.append("• VoNR Network State: ").append(vonrNetworkStatus).append("\n");
+        diagBuilder.append("• IMS VoLTE: ").append(tm.isVolteAvailable() ? "Available" : "Not available").append("\n");
+        diagBuilder.append("• IMS VoWiFi: ").append(tm.isWifiCallingAvailable() ? "Available" : "Not available").append("\n");
         diagBuilder.append("• VoNR Carrier Support: ").append(vonrCarrierStatus).append("\n");
         diagBuilder.append("• Network Mode: ").append(nrBand > 0 ? "5G Active" : finalTech).append("\n");
         diagBuilder.append("• 5G Network: ").append(is5gHardwareSupported ? "Enabled (Sub-6GHz FR1 / SA+NSA)" : "Disabled").append("\n\n");
@@ -2295,11 +2106,7 @@ public class NetworkBandsFragment extends Fragment {
         diagBuilder.append("SECURITY & SYSTEM\n");
         diagBuilder.append("• Active MBN Loaded: ").append(activeMbn).append("\n");
         diagBuilder.append("• Carrier Config: ").append("com.android.carrierconfig (").append(detectActiveCarrierName()).append(")").append("\n");
-        diagBuilder.append("• Modem Baseband FW: ").append(basebandFw).append("\n");
-        diagBuilder.append("• 5G SIM Privacy: ").append(nrBand > 0 ? "SUCI Concealed (Curve25519 Encrypted)" : "Standard IMSI").append("\n");
-        diagBuilder.append("• Air-Interface Ciphering: ").append("AES-128 / ZUC (EEA2/NEA2 Enforced)").append("\n");
-        diagBuilder.append("• Vendor HAL: ").append("vendor.oplus.hardware.radio-V2 (AIDL)");
-
+        diagBuilder.append("• Modem Baseband FW: ").append(basebandFw);
         // Conditionally show 5G Carrier Restriction ONLY if operator actually restricts 5G
         if (finalDcnr) {
             diagBuilder.append("\n• 5G Carrier Restriction: Restricted by Operator (DCNR Restricted)");
@@ -2390,7 +2197,7 @@ public class NetworkBandsFragment extends Fragment {
 
                     if (rat == AccessNetworkConstants.AccessNetworkType.EUTRAN) {
                         if (band <= 0 && channel > 0 && channel != PhysicalChannelConfig.CHANNEL_NUMBER_UNKNOWN) {
-                            band = earfcnToLteBand(channel);
+                            band = BandCatalog.lteBand(channel);
                         }
                         if (band > 0) {
                             boolean isP = isPrimaryConfig || !foundPrimary;
@@ -2420,7 +2227,7 @@ public class NetworkBandsFragment extends Fragment {
                         if (band > 0) {
                             bands.add(band);
                         } else if (channel > 0 && channel != PhysicalChannelConfig.CHANNEL_NUMBER_UNKNOWN) {
-                            bands = nrarfcnToNrBands(channel);
+                            bands = nrBand(channel);
                         }
                         for (int b : bands) {
                             boolean isP = isPrimaryConfig || !foundPrimary;
@@ -2449,6 +2256,47 @@ public class NetworkBandsFragment extends Fragment {
                 }
             }
 
+        // This modem leaves the band out of the physical channels: the registered cell has it. The
+        // CellInfo list below is only a cache and may still hold the cell from before.
+        if (activeCount == 0) {
+            try {
+                android.telephony.ServiceState ss = getTelephonyManager().getServiceState();
+                if (ss != null) {
+                    for (NetworkRegistrationInfo nri : ss.getNetworkRegistrationInfoList()) {
+                        android.telephony.CellIdentity cellId = nri.getCellIdentity();
+                        if (cellId instanceof CellIdentityLte) {
+                            int earfcn = ((CellIdentityLte) cellId).getEarfcn();
+                            int band = BandCatalog.lteBand(earfcn);
+                            if (band > 0) {
+                                for (BandEntry e : mBandEntries) {
+                                    if (e.rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && e.bandNum == band && !e.isActive) {
+                                        e.isActive = true;
+                                        e.isPCell = true;
+                                        activeCount++;
+                                        if (activeChips.length() > 0) activeChips.append("\n");
+                                        activeChips.append("B").append(band).append(" [PCell]");
+                                    }
+                                }
+                            }
+                        } else if (cellId instanceof CellIdentityNr) {
+                            List<Integer> bands = nrBand((CellIdentityNr) cellId);
+                            for (int b : bands) {
+                                for (BandEntry e : mBandEntries) {
+                                    if (e.rat == AccessNetworkConstants.AccessNetworkType.NGRAN && e.bandNum == b && !e.isActive) {
+                                        e.isActive = true;
+                                        e.isPCell = true;
+                                        activeCount++;
+                                        if (activeChips.length() > 0) activeChips.append("\n");
+                                        activeChips.append("n").append(b).append(" [PCell]");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
             // CellInfo fallback if physical channels are not reported by HAL
             if (activeCount == 0) {
                 try {
@@ -2462,7 +2310,7 @@ public class NetworkBandsFragment extends Fragment {
 
                             if (info instanceof CellInfoLte) {
                                 int earfcn = ((CellInfoLte) info).getCellIdentity().getEarfcn();
-                                int band = earfcnToLteBand(earfcn);
+                                int band = BandCatalog.lteBand(earfcn);
                                 if (band > 0) {
                                     for (BandEntry e : mBandEntries) {
                                         if (e.rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && e.bandNum == band) {
@@ -2483,8 +2331,7 @@ public class NetworkBandsFragment extends Fragment {
                                 }
                             } else if (info instanceof CellInfoNr) {
                                 CellIdentityNr cellIdNr = (CellIdentityNr) ((CellInfoNr) info).getCellIdentity();
-                                int arfcn = cellIdNr.getNrarfcn();
-                                List<Integer> bands = nrarfcnToNrBands(arfcn);
+                                List<Integer> bands = nrBand(cellIdNr);
                                 for (int b : bands) {
                                     for (BandEntry e : mBandEntries) {
                                         if (e.rat == AccessNetworkConstants.AccessNetworkType.NGRAN && e.bandNum == b) {
@@ -2512,7 +2359,7 @@ public class NetworkBandsFragment extends Fragment {
                                 if (info.isRegistered()) continue;
                                 if (info instanceof CellInfoLte) {
                                     int earfcn = ((CellInfoLte) info).getCellIdentity().getEarfcn();
-                                    int band = earfcnToLteBand(earfcn);
+                                    int band = BandCatalog.lteBand(earfcn);
                                     if (band > 0) {
                                         for (BandEntry e : mBandEntries) {
                                             if (e.rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && e.bandNum == band && !e.isActive) {
@@ -2530,47 +2377,6 @@ public class NetworkBandsFragment extends Fragment {
                     }
                 } catch (Exception ignored) {}
             }
-
-        // ServiceState fallback right after device reboot if physical channels & CellInfo haven't initialized yet
-        if (activeCount == 0) {
-            try {
-                android.telephony.ServiceState ss = getTelephonyManager().getServiceState();
-                if (ss != null) {
-                    for (NetworkRegistrationInfo nri : ss.getNetworkRegistrationInfoList()) {
-                        android.telephony.CellIdentity cellId = nri.getCellIdentity();
-                        if (cellId instanceof CellIdentityLte) {
-                            int earfcn = ((CellIdentityLte) cellId).getEarfcn();
-                            int band = earfcnToLteBand(earfcn);
-                            if (band > 0) {
-                                for (BandEntry e : mBandEntries) {
-                                    if (e.rat == AccessNetworkConstants.AccessNetworkType.EUTRAN && e.bandNum == band && !e.isActive) {
-                                        e.isActive = true;
-                                        e.isPCell = true;
-                                        activeCount++;
-                                        if (activeChips.length() > 0) activeChips.append("\n");
-                                        activeChips.append("B").append(band).append(" [PCell]");
-                                    }
-                                }
-                            }
-                        } else if (cellId instanceof CellIdentityNr) {
-                            int arfcn = ((CellIdentityNr) cellId).getNrarfcn();
-                            List<Integer> bands = nrarfcnToNrBands(arfcn);
-                            for (int b : bands) {
-                                for (BandEntry e : mBandEntries) {
-                                    if (e.rat == AccessNetworkConstants.AccessNetworkType.NGRAN && e.bandNum == b && !e.isActive) {
-                                        e.isActive = true;
-                                        e.isPCell = true;
-                                        activeCount++;
-                                        if (activeChips.length() > 0) activeChips.append("\n");
-                                        activeChips.append("n").append(b).append(" [PCell]");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
 
         final String chipsStr = activeChips.length() > 0 ? activeChips.toString() : "No Active Band";
 
@@ -2683,52 +2489,58 @@ public class NetworkBandsFragment extends Fragment {
                 newSavedKeys.add(e.rat + ":" + e.bandNum);
             }
         }
-        saveBandKeys(newSavedKeys);
-
-        Log.i(TAG, "applyBandsNow: Applying custom band lock for subId=" + mCurrentSubId + ", selectedCount=" + countChecked() + ", savedKeys=" + newSavedKeys);
-
-        List<RadioAccessSpecifier> specifiers = buildSpecifiers();
-        Log.d(TAG, "applyBandsNow: Generated RadioAccessSpecifiers count=" + specifiers.size());
-
-        if (specifiers.isEmpty()) {
+        if (newSavedKeys.isEmpty() && !isAutoSelected()) {
             toast(getString(R.string.network_bands_nothing_selected));
             return;
         }
 
-        try {
-            TelephonyManager tm = getTelephonyManager();
-            final int locked = countChecked();
-            // Callback overload reports whether the modem actually accepted the
-            // selection, instead of assuming success like the void form.
-            tm.setSystemSelectionChannels(specifiers, requireContext().getMainExecutor(),
-                    (Consumer<Boolean>) (success) -> {
-                if (!Boolean.TRUE.equals(success)) {
-                    Log.e(TAG, "Modem rejected setSystemSelectionChannels for subId=" + mCurrentSubId);
-                    toast("Modem rejected the band lock — no bands were changed");
-                    return;
-                }
-                setStatus(getString(R.string.network_bands_status_active, locked));
-                toast("Band Lock applied — cycling radio power...");
-                tm.setRadioPower(false);
-                mHandler.postDelayed(() -> {
-                    try {
-                        tm.setRadioPower(true);
-                        toast("Modem online — re-scanning physical channels...");
-                        mHandler.postDelayed(this::updateActiveBands, 4000);
-                        mHandler.postDelayed(() -> updateLiveDiagnostics(null), 4000);
-                    } catch (Exception e) {
-                        Log.e(TAG, "Failed to power on radio: " + e.getMessage());
-                    }
-                }, 1200);
-            });
-
-            filterBandsByGeneration();
-            checkApplyButtonState();
-
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to setSystemSelectionChannels: " + e.getMessage());
-            toast("Modem update error: " + e.getMessage());
+        for (int rat : new int[] { AccessNetworkConstants.AccessNetworkType.NGRAN,
+                AccessNetworkConstants.AccessNetworkType.EUTRAN }) {
+            if (newSavedKeys.stream().filter(k -> k.startsWith(rat + ":")).count()
+                    > BandPlan.MAX_BANDS) {
+                toast("The modem takes at most " + BandPlan.MAX_BANDS + " bands of each type");
+                return;
+            }
         }
+
+        // BandAuto applies it now and again after every reboot, and unlocks if service is lost.
+        Context app = requireContext().getApplicationContext();
+        if (isAutoSelected()) {
+            BandPlan.setMode(app, mCurrentSubId, BandPlan.MODE_AUTO);
+        } else {
+            BandPlan.prefs(app).edit()
+                    .putStringSet(BandPlan.KEY_BANDS + mCurrentSubId, newSavedKeys).apply();
+            BandPlan.setMode(app, mCurrentSubId, BandPlan.MODE_MANUAL);
+        }
+        final int locked = countChecked();
+        BandAuto.sync(app, mCurrentSubId, success -> {
+            if (!isAdded()) return;
+            if (!success) {
+                toast("Modem rejected the band lock — no bands were changed");
+                return;
+            }
+            setStatus(getString(R.string.network_bands_status_active, locked));
+            toast("Band Lock applied — cycling radio power...");
+            cycleRadio("Modem online — re-scanning physical channels...");
+        });
+        filterBandsByGeneration();
+        checkApplyButtonState();
+    }
+
+    /** Radio off and on, so the modem moves to the new bands now. */
+    private void cycleRadio(String doneMessage) {
+        TelephonyManager tm = getTelephonyManager();
+        tm.setRadioPower(false);
+        mHandler.postDelayed(() -> {
+            tm.setRadioPower(true);
+            if (!isAdded()) return;
+            toast(doneMessage);
+            mHandler.postDelayed(() -> {
+                if (!isAdded()) return;
+                updateActiveBands();
+                updateLiveDiagnostics(null);
+            }, 4000);
+        }, 1500);
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -2763,15 +2575,6 @@ public class NetworkBandsFragment extends Fragment {
         try {
             TelephonyManager tm = getTelephonyManager();
 
-            // 4. Overwrite modem band lock table with ALL valid catalog bands
-            List<RadioAccessSpecifier> allBands = buildAllBandsSpecifiers();
-            Log.i(TAG, "resetBandsClean: Overwriting modem band filter with all catalog bands (" + allBands.size() + " specifiers)");
-            try {
-                tm.setSystemSelectionChannels(allBands);
-            } catch (Exception e) {
-                Log.w(TAG, "resetBandsClean: Failed to set all-bands specifiers: " + e.getMessage());
-            }
-
             // 5. Restore full allowed network types bitmask (All RATs)
             long allRatsBitmask = TelephonyManager.NETWORK_TYPE_BITMASK_GSM
                                 | TelephonyManager.NETWORK_TYPE_BITMASK_GPRS
@@ -2785,8 +2588,7 @@ public class NetworkBandsFragment extends Fragment {
                                 | TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA
                                 | TelephonyManager.NETWORK_TYPE_BITMASK_NR;
             try {
-                tm.setAllowedNetworkTypesForReason(
-                        TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER, allRatsBitmask);
+                BandPlan.setNetworkTypes(requireContext(), mCurrentSubId, allRatsBitmask);
             } catch (Exception ignored) {}
 
             // 6. Reset network selection mode to automatic
@@ -2794,34 +2596,21 @@ public class NetworkBandsFragment extends Fragment {
                 tm.setNetworkSelectionModeAutomatic();
             } catch (Exception ignored) {}
 
-            // 7. Reset OPlus 5G NR mode HAL to default
+            // 7. 5G mode back to auto
+            getPrefs().edit().putInt(PREF_KEY_NR_MODE_PREFIX + mCurrentSubId, 1).apply();
             int slotId = SubscriptionManager.getSlotIndex(mCurrentSubId);
             if (SubscriptionManager.isValidSlotIndex(slotId)) {
-                setOplusNrModeStatic(slotId, OPLUS_NR_MODE_SA_PRE);
+                BandPlan.applyNrMode(requireContext(), mCurrentSubId, slotId);
             }
 
-            // 8. Cycle radio power to force modem to re-attach with all bands
-            try {
-                tm.setRadioPower(false);
-            } catch (Exception ignored) {}
-
-            mHandler.postDelayed(() -> {
-                try {
-                    tm.setRadioPower(true);
-                    toast("Modem restored to default — scanning all bands...");
-                    
-                    // Clear system selection channels to empty list once modem has re-attached
-                    mHandler.postDelayed(() -> {
-                        try {
-                            tm.setSystemSelectionChannels(new ArrayList<>());
-                        } catch (Exception ignored) {}
-                        updateActiveBands();
-                        updateLiveDiagnostics(null);
-                    }, 4000);
-                } catch (Exception e) {
-                    Log.e(TAG, "Failed to power on radio after reset: " + e.getMessage());
+            // 8. Clear the lock and cycle the radio, so the modem scans all bands
+            Context app = requireContext().getApplicationContext();
+            BandPlan.setMode(app, mCurrentSubId, BandPlan.MODE_OFF);
+            BandAuto.sync(app, mCurrentSubId, success -> {
+                if (isAdded()) {
+                    cycleRadio("Modem restored to default — scanning all bands...");
                 }
-            }, 1500);
+            });
 
             setStatus(getString(R.string.network_bands_status_no_signal));
             checkApplyButtonState();
@@ -2829,89 +2618,6 @@ public class NetworkBandsFragment extends Fragment {
             Log.e(TAG, "Failed to reset bands: " + e.getMessage());
             toast("Reset failed: " + e.getMessage());
         }
-    }
-
-    private List<RadioAccessSpecifier> buildAllBandsSpecifiers() {
-        List<RadioAccessSpecifier> list = new ArrayList<>();
-
-        String simOperator = getTelephonyManager() != null ? getTelephonyManager().getSimOperator() : "";
-        String rfVer = SystemProperties.get("ro.boot.rf_version", "0");
-
-        int[] nrBands;
-        int[] lteBands;
-
-        if ((simOperator != null && (simOperator.startsWith("310") || simOperator.startsWith("311") || simOperator.startsWith("312")))
-                || "12".equals(rfVer) || "22".equals(rfVer)) {
-            // US / North America Region (Sub-6GHz + mmWave FR2: n258, n260, n261)
-            nrBands = new int[] { 2, 5, 12, 25, 41, 66, 71, 77, 78, 258, 260, 261 };
-            lteBands = new int[] { 2, 4, 5, 12, 13, 25, 26, 41, 66, 71 };
-        } else if ((simOperator != null && (simOperator.startsWith("204") || simOperator.startsWith("208") || simOperator.startsWith("222") || simOperator.startsWith("234") || simOperator.startsWith("262")))
-                || "21".equals(rfVer)) {
-            // EU / Europe Region (Vodafone, Deutsche Telekom, EE, O2)
-            nrBands = new int[] { 1, 3, 7, 8, 20, 28, 77, 78 };
-            lteBands = new int[] { 1, 3, 7, 8, 20, 28, 38, 40 };
-        } else {
-            // India (IN) & Global Fallback (Jio, Airtel, Vi, BSNL, etc.)
-            nrBands = new int[] { 1, 3, 5, 8, 28, 78 };
-            lteBands = new int[] { 1, 3, 5, 8, 40, 41 };
-        }
-
-        list.add(new RadioAccessSpecifier(AccessNetworkConstants.AccessNetworkType.NGRAN, nrBands, null));
-        list.add(new RadioAccessSpecifier(AccessNetworkConstants.AccessNetworkType.EUTRAN, lteBands, null));
-
-        return list;
-    }
-
-    private static int earfcnToLteBand(int earfcn) {
-        if (earfcn >= 0 && earfcn <= 599) return 1;
-        if (earfcn >= 600 && earfcn <= 1199) return 2;
-        if (earfcn >= 1200 && earfcn <= 1949) return 3;
-        if (earfcn >= 1950 && earfcn <= 2399) return 4;
-        if (earfcn >= 2400 && earfcn <= 2649) return 5;
-        if (earfcn >= 2750 && earfcn <= 3449) return 7;
-        if (earfcn >= 3450 && earfcn <= 3799) return 8;
-        if (earfcn >= 5010 && earfcn <= 5179) return 12;
-        if (earfcn >= 5180 && earfcn <= 5279) return 13;
-        if (earfcn >= 5730 && earfcn <= 5849) return 17;
-        if (earfcn >= 5850 && earfcn <= 5999) return 18;
-        if (earfcn >= 6000 && earfcn <= 6149) return 19;
-        if (earfcn >= 6150 && earfcn <= 6449) return 20;
-        if (earfcn >= 8040 && earfcn <= 8689) return 25;
-        if (earfcn >= 8690 && earfcn <= 9039) return 26;
-        if (earfcn >= 9210 && earfcn <= 9659) return 28;
-        if (earfcn >= 9770 && earfcn <= 9869) return 30;
-        if (earfcn >= 36200 && earfcn <= 36349) return 34;
-        if (earfcn >= 37750 && earfcn <= 38249) return 38;
-        if (earfcn >= 38250 && earfcn <= 38649) return 39;
-        if (earfcn >= 38650 && earfcn <= 39649) return 40;
-        if (earfcn >= 39650 && earfcn <= 41589) return 41;
-        if (earfcn >= 46790 && earfcn <= 54539) return 46;
-        if (earfcn >= 55240 && earfcn <= 56739) return 48;
-        if (earfcn >= 66436 && earfcn <= 67335) return 66;
-        if (earfcn >= 68586 && earfcn <= 68935) return 71;
-        return 0;
-    }
-
-    private static List<Integer> nrarfcnToNrBands(int arfcn) {
-        List<Integer> bands = new ArrayList<>();
-        if (arfcn >= 422000 && arfcn <= 434000) bands.add(1);
-        if (arfcn >= 386000 && arfcn <= 398000) bands.add(2);
-        if (arfcn >= 361000 && arfcn <= 376000) bands.add(3);
-        if (arfcn >= 173800 && arfcn <= 178800) bands.add(5);
-        if (arfcn >= 524000 && arfcn <= 538000) bands.add(7);
-        if (arfcn >= 185000 && arfcn <= 192000) bands.add(8);
-        if (arfcn >= 158200 && arfcn <= 164200) bands.add(20);
-        if (arfcn >= 386000 && arfcn <= 399000) bands.add(25);
-        if (arfcn >= 151600 && arfcn <= 160600) bands.add(28);
-        if (arfcn >= 514000 && arfcn <= 524000) bands.add(38);
-        if (arfcn >= 460000 && arfcn <= 480000) bands.add(40);
-        if (arfcn >= 499200 && arfcn <= 537999) bands.add(41);
-        if (arfcn >= 636667 && arfcn <= 646666) bands.add(48);
-        if (arfcn >= 422000 && arfcn <= 440000) bands.add(66);
-        if (arfcn >= 123400 && arfcn <= 130400) bands.add(71);
-        if (arfcn >= 620000 && arfcn <= 680000) bands.add(77);
-        if (arfcn >= 620000 && arfcn <= 653333) bands.add(78);
-        return bands;
     }
 
     private static String readModemTemperature() {
@@ -2936,75 +2642,6 @@ public class NetworkBandsFragment extends Fragment {
         } catch (Exception ignored) {}
         return "--";
     }
-
-    private List<RadioAccessSpecifier> buildSpecifiers() {
-        return buildSpecifiersStatic(mBandEntries, getTelephonyManager());
-    }
-
-    private static List<RadioAccessSpecifier> buildSpecifiersStatic(List<BandEntry> bandEntries, TelephonyManager tm) {
-        List<Integer> nrBands    = new ArrayList<>();
-        List<Integer> lteBands   = new ArrayList<>();
-        List<Integer> wcdmaBands = new ArrayList<>();
-        List<Integer> gsmBands   = new ArrayList<>();
-
-        for (BandEntry e : bandEntries) {
-            if (e.isHeader) continue;
-            if (!e.checked) continue;
-            switch (e.rat) {
-                case AccessNetworkConstants.AccessNetworkType.NGRAN:  nrBands.add(e.bandNum);    break;
-                case AccessNetworkConstants.AccessNetworkType.EUTRAN: lteBands.add(e.bandNum);   break;
-                case AccessNetworkConstants.AccessNetworkType.UTRAN:  wcdmaBands.add(e.bandNum); break;
-                case AccessNetworkConstants.AccessNetworkType.GERAN:  gsmBands.add(e.bandNum);   break;
-            }
-        }
-
-        try {
-            long bitmask = tm.getAllowedNetworkTypesForReason(
-                    TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER);
-            boolean is5gEnabledInSystem = (bitmask & TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0;
-            if (!is5gEnabledInSystem && !nrBands.isEmpty()) {
-                nrBands.clear();
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to read system 5G toggle state: " + e.getMessage());
-        }
-
-        List<Integer> sortedLteBands = new ArrayList<>();
-        int[] ltePriority = {3, 40, 1, 5, 8, 28};
-        for (int b : ltePriority) {
-            if (lteBands.contains(b)) {
-                sortedLteBands.add(b);
-            }
-        }
-        for (int b : lteBands) {
-            if (!sortedLteBands.contains(b)) {
-                sortedLteBands.add(b);
-            }
-        }
-
-        List<RadioAccessSpecifier> specifiers = new ArrayList<>();
-        if (!nrBands.isEmpty())
-            specifiers.add(new RadioAccessSpecifier(
-                    AccessNetworkConstants.AccessNetworkType.NGRAN,  toIntArray(nrBands),    null));
-        if (!sortedLteBands.isEmpty())
-            specifiers.add(new RadioAccessSpecifier(
-                    AccessNetworkConstants.AccessNetworkType.EUTRAN, toIntArray(sortedLteBands), null));
-        if (!wcdmaBands.isEmpty())
-            specifiers.add(new RadioAccessSpecifier(
-                    AccessNetworkConstants.AccessNetworkType.UTRAN,  toIntArray(wcdmaBands), null));
-        if (!gsmBands.isEmpty())
-            specifiers.add(new RadioAccessSpecifier(
-                    AccessNetworkConstants.AccessNetworkType.GERAN,  toIntArray(gsmBands),   null));
-        return specifiers;
-    }
-
-    private static int[] toIntArray(List<Integer> list) {
-        int[] arr = new int[list.size()];
-        for (int i = 0; i < list.size(); i++) arr[i] = list.get(i);
-        return arr;
-    }
-
-    /** RecyclerView Adapter */
 
     public interface OnPresetClickListener {
         void onPresetClicked();
