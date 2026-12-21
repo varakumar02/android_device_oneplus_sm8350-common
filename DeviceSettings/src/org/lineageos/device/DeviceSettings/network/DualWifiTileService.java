@@ -43,12 +43,12 @@ public class DualWifiTileService extends TileService {
         String subtitle;
         if (!on) {
             subtitle = getString(R.string.dual_wifi_tile_off);
-        } else if (s.onBackup) {
-            subtitle = getString(R.string.dual_wifi_tile_using_backup);
+        } else if (s.onBackup && s.backup != null) {
+            subtitle = getString(R.string.dual_wifi_tile_on, s.backup);
         } else if (s.paused) {
             subtitle = getString(R.string.dual_wifi_tile_paused);
-        } else if (s.backup != null) {
-            subtitle = getString(R.string.dual_wifi_tile_backup_ready);
+        } else if (s.backup != null && s.main != null) {
+            subtitle = getString(R.string.dual_wifi_tile_on, s.main);
         } else {
             subtitle = getString(R.string.dual_wifi_tile_no_backup);
         }

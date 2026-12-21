@@ -332,7 +332,7 @@
     <string name="dual_wifi_backup_network">Backup network</string>
     <string name="dual_wifi_backup_hint">The backup has to be on the other band from your main Wi-Fi (2.4 GHz next to 5 GHz).</string>
     <string name="dual_wifi_auto">Automatic</string>
-    <string name="dual_wifi_auto_summary">Best saved network on the other band, usually your router\'s other band</string>
+    <string name="dual_wifi_auto_summary">Prefers a saved network with separate internet on the other band, never a hotspot; otherwise your router\'s other band</string>
     <string name="dual_wifi_choice_main">Your main Wi-Fi</string>
     <string name="dual_wifi_choice_same_band">Same band as your main Wi-Fi</string>
     <string name="dual_wifi_choice_out_of_range">Not in range</string>
@@ -344,6 +344,15 @@
     <string name="dual_wifi_activity">Recent activity</string>
     <string name="dual_wifi_activity_empty">Nothing yet</string>
     <string name="dual_wifi_log_backup_on">Backup connected: %1$s</string>
+    <string name="dual_wifi_demand_title">Backup only when needed</string>
+    <string name="dual_wifi_demand_summary">Connects the backup only when your Wi-Fi gets weak, slow or stops working, and keeps it 5 minutes after. Saves battery; the switch takes a little longer.</string>
+    <string name="dual_wifi_hint_on_demand">Not needed now: your Wi-Fi is fine</string>
+    <string name="dual_wifi_ping">%1$d ms</string>
+    <string name="dual_wifi_kind_router">Same router: covers a Wi-Fi drop, not an internet outage</string>
+    <string name="dual_wifi_kind_line">Same internet line: covers a router problem, not an internet outage</string>
+    <string name="dual_wifi_kind_separate">Separate internet: covers an internet outage too</string>
+    <string name="dual_wifi_choice_hotspot">Hotspot or metered: only used if you pick it</string>
+    <string name="dual_wifi_tile_on">On %1$s</string>
     <string name="dual_wifi_log_backup_off">Backup disconnected: %1$s</string>
     <string name="dual_wifi_log_fast">Main Wi-Fi not responding, checking it now</string>
     <string name="dual_wifi_toast_switched">Switched to %1$s</string>
@@ -351,8 +360,6 @@
     <string name="dual_wifi_toast_ready">Backup ready: %1$s</string>
     <string name="dual_wifi_toast_unavailable">%1$s can\'t be the backup right now</string>
     <string name="dual_wifi_tile_off">Off</string>
-    <string name="dual_wifi_tile_backup_ready">Backup ready</string>
-    <string name="dual_wifi_tile_using_backup">Using backup</string>
     <string name="dual_wifi_tile_paused">Paused while locked</string>
     <string name="dual_wifi_tile_no_backup">No backup</string>
 </resources>

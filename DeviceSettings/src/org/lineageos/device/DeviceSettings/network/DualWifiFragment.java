@@ -33,7 +33,7 @@ public class DualWifiFragment extends Fragment {
     private static final String GRAY = "#9CA3AF";
 
     private SharedPreferences mPrefs;
-    private Switch mSwitch, mFast, mSave;
+    private Switch mSwitch, mFast, mSave, mDemand;
     private TextView mMainName, mMainDetail, mMainState;
     private TextView mBackupName, mBackupDetail, mBackupState;
     private RadioGroup mGroup;
@@ -50,6 +50,7 @@ public class DualWifiFragment extends Fragment {
         mSwitch = v.findViewById(R.id.dual_switch);
         mFast = v.findViewById(R.id.fast_switch);
         mSave = v.findViewById(R.id.save_switch);
+        mDemand = v.findViewById(R.id.demand_switch);
         mMainName = v.findViewById(R.id.main_name);
         mMainDetail = v.findViewById(R.id.main_detail);
         mMainState = v.findViewById(R.id.main_state);
@@ -62,9 +63,11 @@ public class DualWifiFragment extends Fragment {
         mSwitch.setChecked(DualWifi.isEnabled(requireContext()));
         mFast.setChecked(mPrefs.getBoolean(DualWifi.KEY_FAST, true));
         mSave.setChecked(mPrefs.getBoolean(DualWifi.KEY_SAVE_LOCKED, false));
+        mDemand.setChecked(mPrefs.getBoolean(DualWifi.KEY_ON_DEMAND, false));
         bind(mSwitch, DualWifi.KEY);
         bind(mFast, DualWifi.KEY_FAST);
         bind(mSave, DualWifi.KEY_SAVE_LOCKED);
+        bind(mDemand, DualWifi.KEY_ON_DEMAND);
         return v;
     }
 
@@ -104,9 +107,11 @@ public class DualWifiFragment extends Fragment {
         }
 
         mMainName.setText(s.main != null ? s.main : getString(R.string.dual_wifi_not_connected));
-        mMainDetail.setText(s.mainDetail != null ? s.mainDetail : "");
+        mMainDetail.setText(s.mainDetail != null ? s.mainDetail + ping(s.mainPing) : "");
         mBackupName.setText(s.backup != null ? s.backup : getString(R.string.dual_wifi_none));
-        mBackupDetail.setText(s.backupDetail != null ? s.backupDetail : backupHint(on, s));
+        mBackupDetail.setText(s.backupDetail != null
+                ? s.backupDetail + ping(s.backupPing) + kind(s.backupKind)
+                : backupHint(on, s));
         if (s.main != null) {
             pill(mMainState, s.onBackup ? R.string.dual_wifi_state_standby
                     : R.string.dual_wifi_state_in_use, !s.onBackup);
@@ -134,7 +139,24 @@ public class DualWifiFragment extends Fragment {
         if (s.paused) {
             return getString(R.string.dual_wifi_hint_paused);
         }
+        if (s.waiting) {
+            return getString(R.string.dual_wifi_hint_on_demand);
+        }
         return getString(R.string.dual_wifi_hint_searching);
+    }
+
+    private String ping(int ms) {
+        return ms < 0 ? "" : " · " + getString(R.string.dual_wifi_ping, ms);
+    }
+
+    private String kind(String kind) {
+        if (kind == null) {
+            return "";
+        }
+        int res = DualWifi.KIND_SEPARATE.equals(kind) ? R.string.dual_wifi_kind_separate
+                : DualWifi.KIND_LINE.equals(kind) ? R.string.dual_wifi_kind_line
+                : R.string.dual_wifi_kind_router;
+        return "\n" + getString(res);
     }
 
     private void pill(TextView v, int text, boolean green) {
@@ -150,7 +172,8 @@ public class DualWifiFragment extends Fragment {
         String chosen = mPrefs.getString(DualWifi.KEY_BACKUP, "");
         StringBuilder key = new StringBuilder(chosen);
         for (DualWifi.Choice c : choices) {
-            key.append('|').append(c.ssid).append('/').append(c.unavailable);
+            key.append('|').append(c.ssid).append('/').append(c.unavailable).append('/')
+                    .append(c.kind);
         }
         if (key.toString().equals(mDrawnChoices)) {
             return;
@@ -162,8 +185,18 @@ public class DualWifiFragment extends Fragment {
         addChoice(context, "", getString(R.string.dual_wifi_auto),
                 getString(R.string.dual_wifi_auto_summary), true, chosen.isEmpty());
         for (DualWifi.Choice c : choices) {
-            addChoice(context, c.ssid, c.ssid, c.unavailable, c.unavailable == null,
-                    c.ssid.equals(chosen));
+            List<String> notes = new java.util.ArrayList<>();
+            if (c.unavailable != null) {
+                notes.add(c.unavailable);
+            }
+            if (c.metered) {
+                notes.add(getString(R.string.dual_wifi_choice_hotspot));
+            }
+            if (c.kind != null) {
+                notes.add(kind(c.kind).trim());
+            }
+            addChoice(context, c.ssid, c.ssid, notes.isEmpty() ? null : TextUtils.join(" · ", notes),
+                    c.unavailable == null, c.ssid.equals(chosen));
         }
         mGroup.setOnCheckedChangeListener((group, id) -> {
             View b = group.findViewById(id);
