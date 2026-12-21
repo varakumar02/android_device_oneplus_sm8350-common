@@ -11,7 +11,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.hardware.display.DisplayManager;
 import android.net.ConnectivityManager;
 import android.net.MacAddress;
 import android.net.Network;
@@ -75,6 +74,17 @@ import java.util.concurrent.CopyOnWriteArraySet;
  *   never came back on unlock.
  * - Toasts only when apps move between the two, or as feedback right after the user changes
  *   something. The page (DualWifiFragment) and the tile read state().
+ * - Latency: each probe is timed; the page shows the ping of both connections. A main network
+ *   slower than SLOW_MS per probe counts as failing. NetworkMonitor still decides: a main
+ *   network that passes its own check stays the default (reportNetworkConnectivity only asks
+ *   for a new check).
+ * - Faster checks (every 4 s) during a call or while a game is in the foreground.
+ * - Independent backup: once per backup connection the public address of both networks is
+ *   compared (Cloudflare's trace page) together with the gateway: same router, same internet
+ *   line or separate internet. Remembered per network; Automatic prefers a backup with separate
+ *   internet, and never picks a metered network (a phone hotspot) by itself.
+ * - Backup on demand (option): no backup until the main network gets weak (RSSI below
+ *   WEAK_RSSI, a failed or slow probe); it then stays at least DEMAND_HOLD_MS.
  */
 public class DualWifi extends Service {
 
@@ -84,6 +94,8 @@ public class DualWifi extends Service {
     public static final String KEY_BACKUP = "dual_wifi_secondary";
     public static final String KEY_FAST = "dual_wifi_fast";
     public static final String KEY_SAVE_LOCKED = "dual_wifi_save_locked";
+    public static final String KEY_ON_DEMAND = "dual_wifi_on_demand";
+    private static final String KEY_KIND_PREFIX = "dual_wifi_kind_";  // + SSID
     private static final String EXTRA_USER = "user";
     private static final int[] BANDS = { ScanResult.WIFI_BAND_24_GHZ, ScanResult.WIFI_BAND_5_GHZ };
 
@@ -98,6 +110,12 @@ public class DualWifi extends Service {
     // a minute, which the connect/read timeouts do not cover.
     private static final long PROBE_DEADLINE_MS = 5000;
     private static final int PROBE_FAILS = 2;
+    private static final long PROBE_FAST_MS = 4_000;
+    private static final long SLOW_MS = 2_000;
+    private static final int WEAK_RSSI = -75;
+    private static final long DEMAND_HOLD_MS = 5 * 60_000;
+    private static final String TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace";
+    public static final String KIND_ROUTER = "router", KIND_LINE = "line", KIND_SEPARATE = "separate";
     private static final String PROBE_URL = "https://www.google.com/generate_204";
     private static final int LOG_SIZE = 8;
 
@@ -107,9 +125,16 @@ public class DualWifi extends Service {
         public final String main, mainSsid, mainDetail, backup, backupDetail;
         public final int mainBand;
         public final boolean onBackup, paused;
+        /** Last probe time in ms, -1 unknown or failed. */
+        public final int mainPing, backupPing;
+        /** KIND_* of the backup, null until checked. */
+        public final String backupKind;
+        /** Backup on demand is on and the main network is fine: no backup needed. */
+        public final boolean waiting;
 
         State(boolean running, String main, String mainSsid, String mainDetail, int mainBand,
-                String backup, String backupDetail, boolean onBackup, boolean paused) {
+                String backup, String backupDetail, boolean onBackup, boolean paused,
+                int mainPing, int backupPing, String backupKind, boolean waiting) {
             this.running = running;
             this.main = main;
             this.mainSsid = mainSsid;
@@ -119,6 +144,10 @@ public class DualWifi extends Service {
             this.backupDetail = backupDetail;
             this.onBackup = onBackup;
             this.paused = paused;
+            this.mainPing = mainPing;
+            this.backupPing = backupPing;
+            this.backupKind = backupKind;
+            this.waiting = waiting;
         }
     }
 
@@ -127,14 +156,20 @@ public class DualWifi extends Service {
         public final String ssid;
         /** null when it can be the backup now, else why not. */
         public final String unavailable;
+        /** KIND_* remembered from an earlier connection, or null. */
+        public final String kind;
+        public final boolean metered;
 
-        Choice(String ssid, String unavailable) {
+        Choice(String ssid, String unavailable, String kind, boolean metered) {
             this.ssid = ssid;
             this.unavailable = unavailable;
+            this.kind = kind;
+            this.metered = metered;
         }
     }
 
-    private static final State OFF = new State(false, null, null, null, 0, null, null, false, false);
+    private static final State OFF = new State(false, null, null, null, 0, null, null, false, false, -1,
+            -1, null, false);
     private static volatile State sState = OFF;
     // Listeners and the log are used on the main thread only.
     private static final CopyOnWriteArraySet<Runnable> sListeners = new CopyOnWriteArraySet<>();
@@ -159,7 +194,7 @@ public class DualWifi extends Service {
     private String mShownBackup;
     private boolean mShownOnBackup, mBaseline;
     private final Runnable mAnnounce = this::announce;
-    private DisplayManager.DisplayListener mDisplayListener;
+    private ScreenListener mScreen;
 
     private HandlerThread mProbeThread;
     private Handler mProbeHandler;
@@ -167,7 +202,17 @@ public class DualWifi extends Service {
     private int mProbeFails;
     private Thread mProbeWorker;
     private volatile boolean mProbeOk;
+    private volatile long mProbeMs;
     private final Runnable mProbe = this::probeTick;
+    private volatile Network mMainNet, mBackupNet;
+    private volatile int mMainRssi = Integer.MIN_VALUE;
+    private volatile int mMainPing = -1, mBackupPing = -1;
+    private volatile String mBackupKind;
+    private volatile String mBackupSsid;
+    private Network mKindChecked;
+    private boolean mOnDemand;
+    private volatile boolean mNeeded;
+    private long mNeededUntil;
 
     public static boolean isSupported(Context context) {
         WifiManager wifi = context.getSystemService(WifiManager.class);
@@ -232,11 +277,15 @@ public class DualWifi extends Service {
         List<ScanResult> scan = wm.getScanResults();
         State s = sState;
         TreeSet<String> ssids = new TreeSet<>();
+        java.util.Set<String> metered = new java.util.HashSet<>();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
         if (saved != null) {
             for (WifiConfiguration c : saved) {
                 if (c.SSID != null) {
                     ssids.add(unquote(c.SSID));
+                    if (isMetered(c)) {
+                        metered.add(unquote(c.SSID));
+                    }
                 }
             }
         }
@@ -252,9 +301,16 @@ public class DualWifi extends Service {
                     why = context.getString(R.string.dual_wifi_choice_out_of_range);
                 }
             }
-            out.add(new Choice(ssid, why));
+            out.add(new Choice(ssid, why, PreferenceManager.getDefaultSharedPreferences(context)
+                    .getString(KEY_KIND_PREFIX + ssid, null), metered.contains(ssid)));
         }
         return out;
+    }
+
+    /** A phone hotspot or a network the user marked metered. */
+    private static boolean isMetered(WifiConfiguration c) {
+        return c.meteredOverride == WifiConfiguration.METERED_OVERRIDE_METERED
+                || (c.meteredOverride == WifiConfiguration.METERED_OVERRIDE_NONE && c.meteredHint);
     }
 
     @Override
@@ -262,35 +318,21 @@ public class DualWifi extends Service {
         super.onCreate();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         getSystemService(NotificationManager.class).deleteNotificationChannel(OLD_CHANNEL);
+        mOnDemand = prefs().getBoolean(KEY_ON_DEMAND, false);
 
         if (prefs().getBoolean(KEY_SAVE_LOCKED, false)) {
-            PowerManager pm = getSystemService(PowerManager.class);
-            mPaused = !pm.isInteractive();
-            mDisplayListener = new DisplayManager.DisplayListener() {
-                @Override
-                public void onDisplayChanged(int displayId) {
-                    boolean paused = !pm.isInteractive();
-                    if (paused == mPaused) {
-                        return;
-                    }
-                    mPaused = paused;
-                    if (mPaused && mBackup != null) {
-                        mQuiet = true;
-                    }
-                    syncRequests();
-                    update();
+            mScreen = new ScreenListener(this, mHandler, on -> {
+                if (on != mPaused) {
+                    return;
                 }
-
-                @Override
-                public void onDisplayAdded(int displayId) {
+                mPaused = !on;
+                if (mPaused && mBackup != null) {
+                    mQuiet = true;
                 }
-
-                @Override
-                public void onDisplayRemoved(int displayId) {
-                }
-            };
-            getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener,
-                    mHandler);
+                syncRequests();
+                update();
+            });
+            mPaused = !mScreen.isOn();
         }
         syncRequests();
 
@@ -335,7 +377,7 @@ public class DualWifi extends Service {
         cm.registerDefaultNetworkCallback(def, mHandler);
         mCallbacks.add(def);
 
-        if (prefs().getBoolean(KEY_FAST, true)) {
+        if (prefs().getBoolean(KEY_FAST, true) || mOnDemand) {
             mProbeThread = new HandlerThread(TAG);
             mProbeThread.start();
             mProbeHandler = new Handler(mProbeThread.getLooper());
@@ -367,7 +409,7 @@ public class DualWifi extends Service {
     private void onNewPrimary(WifiInfo primary) {
         String chosen = prefs().getString(KEY_BACKUP, "");
         if (chosen.isEmpty()) {
-            mPin = null;
+            mPin = autoPin(primary);
         } else {
             mPin = strongest(getSystemService(WifiManager.class).getScanResults(), chosen,
                     band(primary.getFrequency()));
@@ -382,13 +424,41 @@ public class DualWifi extends Service {
     }
 
     /**
+     * Automatic: the strongest saved, unmetered network with separate internet on the other band,
+     * else null (Wi-Fi picks any saved network there).
+     */
+    private ScanResult autoPin(WifiInfo primary) {
+        WifiManager wm = getSystemService(WifiManager.class);
+        List<WifiConfiguration> saved = wm.getConfiguredNetworks();
+        if (saved == null) {
+            return null;
+        }
+        ScanResult best = null;
+        for (WifiConfiguration c : saved) {
+            String ssid = c.SSID != null ? unquote(c.SSID) : null;
+            if (ssid == null || isMetered(c)
+                    || !KIND_SEPARATE.equals(prefs().getString(KEY_KIND_PREFIX + ssid, null))) {
+                continue;
+            }
+            ScanResult r = strongest(wm.getScanResults(), ssid, band(primary.getFrequency()));
+            if (r != null && (best == null || r.level > best.level)) {
+                best = r;
+            }
+        }
+        if (best != null) {
+            Log.i(TAG, "automatic backup: " + best.SSID + " (separate internet)");
+        }
+        return best;
+    }
+
+    /**
      * Makes the band requests match the pin and the pause state. Requests are only remade when
      * that changes: dropping a band request disconnects a backup connected on that band
      * (MultiInternetManager.setMultiInternetConnectionWorksource(band, null, null)).
      */
     private void syncRequests() {
         String bssid = mPin != null ? mPin.BSSID : null;
-        boolean want = !mPaused;
+        boolean want = !mPaused && (!mOnDemand || mNeeded);
         if (want == mRequested && (!want || TextUtils.equals(bssid, mPinnedBssid))) {
             return;
         }
@@ -400,7 +470,7 @@ public class DualWifi extends Service {
         mRequested = want;
         mPinnedBssid = want ? bssid : null;
         if (!want) {
-            Log.i(TAG, "backup paused");
+            Log.i(TAG, mPaused ? "backup paused" : "backup not needed (on demand)");
             return;
         }
         for (int band : BANDS) {
@@ -487,11 +557,28 @@ public class DualWifi extends Service {
         mBackup = secondaryInfo != null ? label(secondaryInfo) : null;
         mOnBackup = secondary != null && secondary.equals(mDefault);
         mProbeTarget = secondary != null && !mOnBackup ? primary : null;
+        mMainNet = primary;
+        mBackupNet = secondary;
+        mMainRssi = primaryInfo != null ? primaryInfo.getRssi() : Integer.MIN_VALUE;
+        mBackupSsid = secondaryInfo != null ? unquote(secondaryInfo.getSSID()) : null;
+        if (secondary == null) {
+            mBackupPing = -1;
+            mBackupKind = null;
+            mKindChecked = null;
+        } else if (!secondary.equals(mKindChecked) && primary != null && mProbeHandler != null) {
+            mKindChecked = secondary;
+            mBackupKind = prefs().getString(KEY_KIND_PREFIX + mBackupSsid, null);
+            final Network m = primary, b = secondary;
+            final String ssid = mBackupSsid;
+            mProbeHandler.post(() -> checkKind(m, b, ssid));
+        }
 
         sState = new State(true, mMain, primaryInfo != null ? unquote(primaryInfo.getSSID()) : null,
                 primaryInfo != null ? detail(primaryInfo) : null,
                 primaryInfo != null ? band(primaryInfo.getFrequency()) : 0,
-                mBackup, secondaryInfo != null ? detail(secondaryInfo) : null, mOnBackup, mPaused);
+                mBackup, secondaryInfo != null ? detail(secondaryInfo) : null, mOnBackup, mPaused,
+                primary != null ? mMainPing : -1, secondary != null ? mBackupPing : -1,
+                secondary != null ? mBackupKind : null, mOnDemand && !mNeeded && !mPaused);
         notifyListeners(this);
         mHandler.removeCallbacks(mAnnounce);
         mHandler.postDelayed(mAnnounce, ANNOUNCE_DELAY_MS);
@@ -551,27 +638,162 @@ public class DualWifi extends Service {
         notifyListeners(this);
     }
 
-    /** Probe thread: checks the main network while the backup could take over. */
+    /**
+     * Probe thread: times both networks; reports a failing (or too slow) main network while the
+     * backup could take over; with backup on demand, decides whether the backup is needed.
+     */
     private void probeTick() {
-        long next = PROBE_INTERVAL_MS;
-        Network target = mProbeTarget;
-        if (target != null && getSystemService(PowerManager.class).isInteractive()) {
-            if (probeWithDeadline(target)) {
+        boolean active = getSystemService(PowerManager.class).isInteractive();
+        long next = busy() ? PROBE_FAST_MS : PROBE_INTERVAL_MS;
+        Network main = mMainNet, backup = mBackupNet, target = mProbeTarget;
+        if (active && main != null && (backup != null || mOnDemand)) {
+            int mainPing = main != null ? timed(main) : -1;
+            int backupPing = backup != null ? timed(backup) : -1;
+            boolean mainBad = main == null || mainPing < 0 || mainPing > SLOW_MS
+                    || mMainRssi < WEAK_RSSI;
+            mHandler.post(() -> {
+                mMainPing = mainPing;
+                mBackupPing = backupPing;
+                onDemandTick(mainBad);
+                update();
+            });
+            if (target != null && prefs().getBoolean(KEY_FAST, true)) {
+                if (mainPing >= 0 && mainPing <= SLOW_MS) {
+                    mProbeFails = 0;
+                } else if (++mProbeFails >= PROBE_FAILS) {
+                    mProbeFails = 0;
+                    next = PROBE_BACKOFF_MS;
+                    mHandler.post(() -> {
+                        Log.i(TAG, "main network not responding (" + mainPing
+                                + " ms), asking for revalidation");
+                        addLog(getString(R.string.dual_wifi_log_fast));
+                        getSystemService(ConnectivityManager.class)
+                                .reportNetworkConnectivity(target, false);
+                    });
+                }
+            } else {
                 mProbeFails = 0;
-            } else if (++mProbeFails >= PROBE_FAILS) {
-                mProbeFails = 0;
-                next = PROBE_BACKOFF_MS;
-                mHandler.post(() -> {
-                    Log.i(TAG, "main network not responding, asking for revalidation");
-                    addLog(getString(R.string.dual_wifi_log_fast));
-                    getSystemService(ConnectivityManager.class)
-                            .reportNetworkConnectivity(target, false);
-                });
             }
         } else {
             mProbeFails = 0;
         }
         mProbeHandler.postDelayed(mProbe, next);
+    }
+
+    /** Main thread. Backup on demand: needed while the main network is bad, then a while longer. */
+    private void onDemandTick(boolean mainBad) {
+        if (!mOnDemand) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        boolean needed = mainBad || now < mNeededUntil;
+        if (mainBad) {
+            mNeededUntil = now + DEMAND_HOLD_MS;
+        }
+        if (needed != mNeeded) {
+            mNeeded = needed;
+            Log.i(TAG, "backup " + (needed ? "needed" : "no longer needed"));
+            syncRequests();
+        }
+    }
+
+    /** A call is going on, or a game is in the foreground. */
+    private boolean busy() {
+        int mode = getSystemService(android.media.AudioManager.class).getMode();
+        if (mode == android.media.AudioManager.MODE_IN_CALL
+                || mode == android.media.AudioManager.MODE_IN_COMMUNICATION) {
+            return true;
+        }
+        List<android.app.ActivityManager.RunningAppProcessInfo> procs =
+                getSystemService(android.app.ActivityManager.class).getRunningAppProcesses();
+        if (procs == null) {
+            return false;
+        }
+        for (android.app.ActivityManager.RunningAppProcessInfo p : procs) {
+            if (p.importance != android.app.ActivityManager.RunningAppProcessInfo
+                    .IMPORTANCE_FOREGROUND || p.pkgList == null) {
+                continue;
+            }
+            for (String pkg : p.pkgList) {
+                try {
+                    if (getPackageManager().getApplicationInfo(pkg, 0).category
+                            == android.content.pm.ApplicationInfo.CATEGORY_GAME) {
+                        return true;
+                    }
+                } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                    // gone meanwhile
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Probe time in ms, -1 when it failed. */
+    private int timed(Network network) {
+        long t = SystemClock.elapsedRealtime();
+        return probeWithDeadline(network) ? (int) (SystemClock.elapsedRealtime() - t) : -1;
+    }
+
+    /** Probe thread: same router, same internet line or separate internet; saved per SSID. */
+    private void checkKind(Network main, Network backup, String ssid) {
+        String kind;
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        java.net.InetAddress gwMain = gateway(cm.getLinkProperties(main));
+        java.net.InetAddress gwBackup = gateway(cm.getLinkProperties(backup));
+        if (gwMain != null && gwMain.equals(gwBackup)) {
+            kind = KIND_ROUTER;
+        } else {
+            String a = publicIp(main), b = publicIp(backup);
+            if (a == null || b == null) {
+                return;   // try again with the next backup connection
+            }
+            kind = a.equals(b) ? KIND_LINE : KIND_SEPARATE;
+        }
+        Log.i(TAG, "backup " + ssid + ": " + kind);
+        prefs().edit().putString(KEY_KIND_PREFIX + ssid, kind).apply();
+        mHandler.post(() -> {
+            if (ssid.equals(mBackupSsid)) {
+                mBackupKind = kind;
+                update();
+            }
+        });
+    }
+
+    private static java.net.InetAddress gateway(android.net.LinkProperties lp) {
+        if (lp == null) {
+            return null;
+        }
+        for (android.net.RouteInfo r : lp.getRoutes()) {
+            if (r.isDefaultRoute() && r.hasGateway()) {
+                return r.getGateway();
+            }
+        }
+        return null;
+    }
+
+    /** "ip=" line of Cloudflare's trace page, fetched over that network. */
+    private static String publicIp(Network network) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) network.openConnection(new URL(TRACE_URL));
+            c.setConnectTimeout(PROBE_TIMEOUT_MS);
+            c.setReadTimeout(PROBE_TIMEOUT_MS);
+            c.setUseCaches(false);
+            java.io.BufferedReader in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(c.getInputStream()));
+            for (String line; (line = in.readLine()) != null; ) {
+                if (line.startsWith("ip=")) {
+                    return line.substring(3).trim();
+                }
+            }
+            return null;
+        } catch (IOException e) {
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
     }
 
     /**
@@ -624,8 +846,8 @@ public class DualWifi extends Service {
             cm.unregisterNetworkCallback(cb);
         }
         mBandCallbacks.clear();
-        if (mDisplayListener != null) {
-            getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
+        if (mScreen != null) {
+            mScreen.stop();
         }
         if (mProbeThread != null) {
             mProbeHandler.removeCallbacks(mProbe);
