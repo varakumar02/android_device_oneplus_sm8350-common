@@ -328,19 +328,23 @@ public final class BandPlan {
         TelephonyManager tm = c.getSystemService(TelephonyManager.class)
                 .createForSubscriptionId(subId);
         boolean nr = (mask & TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0;
-        if (subId == SubscriptionManager.getDefaultDataSubscriptionId()
-                && Settings.Secure.getInt(c.getContentResolver(), TILE_5G, -1) != -1) {
-            Settings.Secure.putInt(c.getContentResolver(), TILE_5G, nr ? 1 : 0);
-            if (nr) {
-                tm.setAllowedNetworkTypesForReason(
-                        TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER,
-                        tm.getAllowedNetworkTypesForReason(
-                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER)
-                                | TelephonyManager.NETWORK_TYPE_BITMASK_NR);
-            }
+        boolean tile = subId == SubscriptionManager.getDefaultDataSubscriptionId()
+                && Settings.Secure.getInt(c.getContentResolver(), TILE_5G, -1) != -1;
+        // SystemUI answers every change below at once, and with the tile on it writes the types it
+        // just read plus 5G: turn the tile off before the change, on after it.
+        if (tile && !nr) {
+            Settings.Secure.putInt(c.getContentResolver(), TILE_5G, 0);
         }
         tm.setAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
                 mask);
+        if (tile && nr) {
+            Settings.Secure.putInt(c.getContentResolver(), TILE_5G, 1);
+            tm.setAllowedNetworkTypesForReason(
+                    TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER,
+                    tm.getAllowedNetworkTypesForReason(
+                            TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER)
+                            | TelephonyManager.NETWORK_TYPE_BITMASK_NR);
+        }
     }
 
     /** Sends the 5G mode (slider: 0 NSA only, 1 auto, 2 SA only) if the user ever chose one. */
