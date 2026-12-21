@@ -158,12 +158,17 @@ public final class BandPlan {
     private static final int MIN_HOUR = 3;
     private static final double SLOW = 0.4;    // below 40 % of the best band at this hour
 
+    /** Why Auto uses a band or leaves it out. */
+    enum Why { OPERATOR, SEEN_HERE, FOR_CALLS, WEAK, SLOW }
+
     /**
      * Fits a seed to what was measured in this area: adds 4G/5G bands seen here that the table
      * lacks, drops bands with weak signal here and bands that are slow at this hour while another
-     * one is much faster. At least one 4G band always stays, for calls.
+     * one is much faster. At least one 4G band always stays, for calls. {@code why} gets the
+     * reason for every band looked at.
      */
-    static Set<String> refine(Set<String> table, Map<String, BandStats.Band> stats, int hour) {
+    static Set<String> refine(Set<String> table, Map<String, BandStats.Band> stats, int hour,
+            Map<String, Why> why) {
         Set<String> seed = new TreeSet<>(table);
         for (Map.Entry<String, BandStats.Band> e : stats.entrySet()) {
             if (e.getValue().n >= MIN_SIGNAL) {
@@ -173,6 +178,7 @@ public final class BandPlan {
         Set<String> out = new TreeSet<>(seed);
         long best = -1;
         for (String k : seed) {
+            why.put(k, table.contains(k) ? Why.OPERATOR : Why.SEEN_HERE);
             BandStats.Band b = stats.get(k);
             if (b != null && b.hourN[hour] >= MIN_HOUR) {
                 best = Math.max(best, b.hourAvg(hour));
@@ -186,8 +192,10 @@ public final class BandPlan {
             boolean nr = k.startsWith(NR + ":");
             if (b.n >= MIN_SIGNAL && b.rsrp() < (nr ? WEAK_NR : WEAK_LTE)) {
                 out.remove(k);
+                why.put(k, Why.WEAK);
             } else if (best > 0 && b.hourN[hour] >= MIN_HOUR && b.hourAvg(hour) < best * SLOW) {
                 out.remove(k);
+                why.put(k, Why.SLOW);
             }
         }
         if (!hasRat(out, LTE)) {
@@ -207,6 +215,7 @@ public final class BandPlan {
             }
             if (keep != null) {
                 out.add(keep);
+                why.put(keep, Why.FOR_CALLS);
             }
         }
         return out;

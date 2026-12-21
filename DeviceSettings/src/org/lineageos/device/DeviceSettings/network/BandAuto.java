@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 
@@ -54,6 +55,8 @@ public class BandAuto extends Service {
     private static final long BUSY_KBPS = 200;   // below: data idle, no speed sample
     private static final long BAD_MS = 24 * 3600_000L;
 
+    private static BandAuto sInstance;   // main thread only
+
     /** Per subscription, the bands Auto is using; read by the page. */
     private static final Map<Integer, Set<String>> sAuto =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -74,6 +77,7 @@ public class BandAuto extends Service {
         String area;                  // "mccmnc:tac", null while unknown
         Runnable safety;
         long lastSample, lastBytes;
+        long changedAt;               // wall clock of the last change the modem took
 
         Sub(int id, int slot, TelephonyManager tm) {
             this.id = id;
@@ -132,6 +136,7 @@ public class BandAuto extends Service {
     public void onCreate() {
         super.onCreate();
         mStats = new BandStats(this);
+        sInstance = this;
         mHandler.postDelayed(mSave, SAVE_MS);
         mScreen = new ScreenListener(this, mHandler, on -> {
             if (on != mInteractive) {
@@ -321,20 +326,109 @@ public class BandAuto extends Service {
         if (!BandPlan.MODE_AUTO.equals(mode)) {
             return new TreeSet<>();
         }
+        Set<String> bands = pick(s, new TreeMap<>());
+        if (lostServiceHere(s, bands)) {
+            bands = new TreeSet<>();
+        }
+        sAuto.put(s.id, bands);
+        return bands;
+    }
+
+    /** What Auto would use here, and why per band. */
+    private Set<String> pick(Sub s, Map<String, BandPlan.Why> why) {
         Set<String> bands = BandPlan.seed(BandPlan.operator(s.tm.getSimOperator()));
         // An operator that is not in the table: leave the choice to the modem.
         if (!bands.isEmpty() && s.area != null
                 && mStats.samples(s.area) >= BandStats.KNOWN_SAMPLES) {
-            bands = BandPlan.refine(bands, mStats.area(s.area),
-                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
+            return BandPlan.refine(bands, mStats.area(s.area), hour(), why);
         }
-        android.content.SharedPreferences p = BandPlan.prefs(this);
-        if (bands.equals(p.getStringSet("bad_" + s.area, null))
-                && System.currentTimeMillis() - p.getLong("bad_at_" + s.area, 0) < BAD_MS) {
-            bands = new TreeSet<>();   // this set lost service here before
+        for (String k : bands) {
+            why.put(k, BandPlan.Why.OPERATOR);
         }
-        sAuto.put(s.id, bands);
         return bands;
+    }
+
+    private static int hour() {
+        return java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+    }
+
+    /** Whether this set left the SIM without service here in the last day. */
+    private boolean lostServiceHere(Sub s, Set<String> bands) {
+        android.content.SharedPreferences p = BandPlan.prefs(this);
+        return bands.equals(p.getStringSet("bad_" + s.area, null))
+                && System.currentTimeMillis() - p.getLong("bad_at_" + s.area, 0) < BAD_MS;
+    }
+
+    /** What Auto uses for a SIM and why, for the page; null while the service is not up. */
+    static String report(int subId) {
+        BandAuto a = sInstance;
+        Sub s = a == null ? null : a.mSubs.get(subId);
+        return s == null ? null : a.report(s);
+    }
+
+    private String report(Sub s) {
+        StringBuilder out = new StringBuilder();
+        CellIdentity cell = servingCell(s.state);
+        String now = cell instanceof CellIdentityNr ? nrBand(s, (CellIdentityNr) cell)
+                : cell instanceof CellIdentityLte ? lteBand((CellIdentityLte) cell) : null;
+        out.append(getString(R.string.band_auto_now, now == null ? "--" : label(Set.of(now))));
+
+        BandPlan.Operator op = BandPlan.operator(s.tm.getSimOperator());
+        if (op == null) {
+            return out.append('\n').append(getString(R.string.band_auto_unknown_operator))
+                    .toString();
+        }
+        int samples = s.area == null ? 0 : mStats.samples(s.area);
+        out.append('\n').append(samples >= BandStats.KNOWN_SAMPLES
+                ? getString(R.string.band_auto_known, samples)
+                : getString(R.string.band_auto_learning, samples, BandStats.KNOWN_SAMPLES,
+                        op.name));
+
+        Map<String, BandPlan.Why> why = new TreeMap<>(java.util.Comparator.reverseOrder());
+        Set<String> bands = pick(s, why);
+        boolean lost = lostServiceHere(s, bands);
+        if (lost) {
+            out.append('\n').append(getString(R.string.band_auto_lost_service));
+        }
+        Map<String, BandStats.Band> stats = s.area == null ? new HashMap<>()
+                : mStats.area(s.area);
+        out.append('\n');
+        for (Map.Entry<String, BandPlan.Why> e : why.entrySet()) {
+            String k = e.getKey();
+            out.append('\n').append(!lost && bands.contains(k) ? "\u2713 " : "\u2717 ")
+                    .append(label(Set.of(k))).append(": ").append(getString(whyText(e.getValue())));
+            BandStats.Band b = stats.get(k);
+            if (b == null || b.n == 0) {
+                out.append(", ").append(getString(R.string.band_auto_not_measured));
+                continue;
+            }
+            out.append(", ").append(b.rsrp()).append(" dBm");
+            long kbps = b.hourAvg(hour());
+            if (kbps >= 0) {
+                out.append(", ").append(getString(R.string.band_auto_speed, kbps / 1000f));
+            }
+        }
+        if (BandPlan.MODE_AUTO.equals(BandPlan.mode(this, s.id))) {
+            if (s.changedAt != 0) {
+                out.append("\n\n").append(getString(R.string.band_auto_changed,
+                        android.text.format.DateFormat.getTimeFormat(this)
+                                .format(new java.util.Date(s.changedAt))));
+            }
+            if (s.applied != null && !s.applied.equals(lost ? new TreeSet<String>() : bands)) {
+                out.append('\n').append(getString(R.string.band_auto_waiting));
+            }
+        }
+        return out.toString();
+    }
+
+    private static int whyText(BandPlan.Why why) {
+        switch (why) {
+            case SEEN_HERE: return R.string.band_auto_why_seen;
+            case FOR_CALLS: return R.string.band_auto_why_calls;
+            case WEAK: return R.string.band_auto_why_weak;
+            case SLOW: return R.string.band_auto_why_slow;
+            default: return R.string.band_auto_why_operator;
+        }
     }
 
     /** Applies the wanted set when it changed; Auto waits for the screen to be off. */
@@ -360,6 +454,7 @@ public class BandAuto extends Service {
             Log.i(TAG, "sub " + s.id + (ok ? " locked to " : " modem refused ") + label(want));
             if (ok) {
                 setLocked(s, want);
+                s.changedAt = System.currentTimeMillis();
             } else {
                 s.applied = before;
             }
@@ -427,6 +522,7 @@ public class BandAuto extends Service {
 
     @Override
     public void onDestroy() {
+        sInstance = null;
         mHandler.removeCallbacks(mSave);
         mStats.save();
         for (Sub s : mSubs.values()) {

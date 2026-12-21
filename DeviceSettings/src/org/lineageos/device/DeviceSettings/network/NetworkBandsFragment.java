@@ -120,6 +120,7 @@ public class NetworkBandsFragment extends Fragment {
     private Button mResetButton;
     private Button mBtnSaveCustomPreset;
     private TextView mStatusText;
+    private boolean mAutoStarted;
 
     private View mCarrierSummaryCard;
     private TextView mSummaryOperatorVal;
@@ -708,6 +709,7 @@ public class NetworkBandsFragment extends Fragment {
         mCarrierPresetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updateAutoReport();
                 // Auto is kept as the lock mode, set by Apply; the list shows what it uses.
                 if (position == PRESET_AUTO) {
                     checkBands(BandAuto.autoBands(requireContext(), mCurrentSubId));
@@ -732,6 +734,20 @@ public class NetworkBandsFragment extends Fragment {
         String currentPresetLabel = (savedPreset > 0 && savedPreset < presets.size()) ? presets.get(savedPreset) : "Manual";
         updateCarrierSummary(carrier, currentPresetLabel, isSelectionModifiedFromSaved());
         updateNrModeSeekbarForCarrier();
+    }
+
+    /** Auto's bands and the reason for each, shown while Auto is picked in the list. */
+    private void updateAutoReport() {
+        TextView view = getView() == null ? null : getView().findViewById(R.id.band_auto_report);
+        if (view == null) return;
+        String report = isAutoSelected() ? BandAuto.report(mCurrentSubId) : null;
+        if (report == null && isAutoSelected() && !mAutoStarted) {
+            mAutoStarted = true;   // the service is not up, for example after a crash
+            BandAuto.sync(requireContext().getApplicationContext());
+            mHandler.postDelayed(this::updateAutoReport, 1000);
+        }
+        view.setVisibility(report == null ? View.GONE : View.VISIBLE);
+        view.setText(report);
     }
 
     private void updateCarrierSummary(String operator, String profile, boolean isLocked) {
@@ -1739,6 +1755,7 @@ public class NetworkBandsFragment extends Fragment {
     /** Update Expanded Power-User Live Telephony Diagnostics Dashboard */
     @android.annotation.SuppressLint("MissingPermission")
     private void updateLiveDiagnostics(SignalStrength ss) {
+        updateAutoReport();
         if (!isAdded()) return;
 
         TelephonyManager tm = getTelephonyManager();
