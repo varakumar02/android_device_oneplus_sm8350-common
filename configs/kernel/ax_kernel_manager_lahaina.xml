@@ -53,4 +53,11 @@
         governorNode="/sys/class/kgsl/kgsl-3d0/devfreq/governor"
         frequencyMultiplier="1"
         values="315000000,379000000,443000000,491000000,540000000,608000000,676000000,738000000,778000000,840000000" />
+
+    <!-- What the device uses until something is picked in the Kernel Manager. Also possible:
+           <profile default="schedutil" />
+           <io-tunable scheduler="adios" name="lat_target_read" default="2000000" />
+           <zram algorithm="zstd" sizeMb="4096" swappiness="100" /> -->
+    <io-scheduler default="adios" />
+    <tcp-congestion default="bbr" />
 </kernel-manager>
