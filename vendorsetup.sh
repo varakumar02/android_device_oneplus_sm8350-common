@@ -32,7 +32,10 @@ apply_patch() {
 }
 
 apply_patch "packages/apps/AxDiagnostics" "../../../$PATCH_DIR/packages_apps_axdiagnostics_thermal_sanity_bound.patch" "AxDiagnostics: exclude non-temperature/sentinel thermal zones (socd/vbat/BCL/ibat, kernel THERMAL_TEMP_INVALID) from maxTemperature/hottest so a bogus reading can't trigger a false Thermal-emergency insight, and label them in the exported zone dump"
-apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionparts_kernel_manager_performance_profile.patch" "Kernel Manager: add a governor-driven Performance profile picker (one profile per available CPU governor, Custom when the clusters disagree)"
+apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_profiles_io_tcp.patch" "Kernel Manager service: governor profiles, limit switches, I/O scheduler with its values, TCP congestion control, app profiles"
+apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_kernel_manager_permission.patch" "ActivityManagerService: setAxKernelControlValue() needs WRITE_SECURE_SETTINGS, any app could call it"
+apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionparts_kernel_manager_layout.patch" "Kernel Manager: new page with profile cards, limits, storage and network, advanced"
+apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_init.patch" "Kernel Manager: init writes the root-owned nodes for system_server"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_allow_app_downgrade.patch" "PackageInstaller/PMS: allow installing a lower versionCode over an existing app instead of failing INSTALL_FAILED_VERSION_DOWNGRADE"
 apply_patch "lineage-sdk" "../$PATCH_DIR/lineage_sdk_advanced_reboot_default_on.patch" "PowerMenuUtils: default advanced_reboot to enabled (no def_advanced_reboot resource exists to seed it any other way)"
 apply_patch "packages/apps/LineageParts" "../../../$PATCH_DIR/lineageparts_advanced_reboot_default_on.patch" "Power menu settings: default the Advanced restart switch preference to checked, matching the PowerMenuUtils default"
