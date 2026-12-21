@@ -48,6 +48,10 @@
         <boolean name="csp_enabled_bool" value="true" />
         <!-- PA: Enable LTE+ icon by default -->
         <boolean name="hide_lte_plus_data_icon_bool" value="false"/>
+        <!-- Keep the 4G/5G label next to the signal bars on Wi-Fi too -->
+        <boolean name="always_show_data_rat_icon_bool" value="true" />
+        <!-- 5G symbol only while connected to 5G, not when a 4G cell says 5G is there -->
+        <string name="5g_icon_configuration_string">connected_mmwave:5G,connected:5G,connected_rrc_idle:5G</string>
         <!-- PA: Set LTE+ threshold bandwidth to 0 by default -->
         <int name="lte_plus_threshold_bandwidth_khz_int" value="0"/>
         <!-- PA: Set 5G+ threshold bandwidth to 0 by default -->
