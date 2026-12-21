@@ -1,0 +1,14 @@
+diff --git a/config/defaults_common.prop b/config/defaults_common.prop
+index d2f7096..579a2d4 100644
+--- a/config/defaults_common.prop
++++ b/config/defaults_common.prop
+@@ -15,6 +15,9 @@ ro.surface_flinger.uclamp.min=165
+ # sound
+ audio.safemedia.bypass=1
+ 
++# Display cutout menu: "Render apps below cutout area"
++ro.support_hide_display_cutout=true
++
+ # virtual ab
+ ro.virtual_ab.compression.enabled=true
+ ro.virtual_ab.userspace.snapshots.enabled=true
