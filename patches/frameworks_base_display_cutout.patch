@@ -1,0 +1,52 @@
+diff --git a/packages/overlays/Android.bp b/packages/overlays/Android.bp
+index 44abb9f..2ead2b8 100644
+--- a/packages/overlays/Android.bp
++++ b/packages/overlays/Android.bp
+@@ -23,6 +23,7 @@ phony {
+     name: "frameworks-base-overlays",
+     product_specific: true,
+     required: [
++        "AvoidAppsInCutoutOverlay",
+         "DisplayCutoutEmulationCornerOverlay",
+         "DisplayCutoutEmulationDoubleOverlay",
+         "DisplayCutoutEmulationHoleOverlay",
+@@ -32,6 +33,7 @@ phony {
+         "NavigationBarMode3ButtonOverlay",
+         "NavigationBarModeGesturalOverlay",
+         "TransparentNavigationBarOverlay",
++        "NoCutoutOverlay",
+         "NotesRoleEnabledOverlay",
+         "preinstalled-packages-platform-overlays.xml",
+     ],
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 8d08808..1ff58fb 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -3123,6 +3123,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+                 || !Objects.equals(mInitialRoundedCorners, newRoundedCorners)
+                 || !Objects.equals(mInitialDisplayShape, newDisplayShape);
+         final boolean physicalDisplayChanged = !newUniqueId.equals(mCurrentUniqueDisplayId);
++        final boolean onlyCutoutChanged = !Objects.equals(mInitialDisplayCutout, newCutout)
++                && mInitialDisplayWidth == newWidth
++                && mInitialDisplayHeight == newHeight
++                && mInitialDisplayDensity == newDensity
++                && !physicalDisplayChanged;
+ 
+         if (displayMetricsChanged || physicalDisplayChanged) {
+             if (physicalDisplayChanged) {
+@@ -3168,6 +3173,15 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+                 mDisplayPolicy.physicalDisplayUpdated();
+                 mDisplayUpdater.onDisplayContentDisplayPropertiesPostChanged();
+             }
++
++            if (onlyCutoutChanged) {
++                // An overlay (display cutout emulation) changed the cutout. The configuration
++                // change for the overlay was sent before the display knew the new cutout, and the
++                // cutout is not part of the configuration, so nothing would tell the apps to
++                // measure again: the status bar kept the height of the previous cutout.
++                mWmService.mH.post(() -> mAtmService.updateAssetConfiguration(
++                        new ArrayList<>(), true /* updateFrameworkRes */));
++            }
+         }
+     }
+ 

@@ -39,6 +39,8 @@ apply_patch "packages/apps/AxionParts" "../../../$PATCH_DIR/packages_apps_axionp
 apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_init.patch" "Kernel Manager: init writes the root-owned nodes for system_server, ax_zram_setup sets zram up again at boot"
 apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_xml_options.patch" "Kernel Manager config: optional defaults for the profile, I/O scheduler and its values, TCP and zram"
 apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_xml_names.patch" "Kernel Manager config: file names of alioth, garnet and munch without the invisible character"
+apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_display_cutout.patch" "Display cutout: tell the apps again once the display knows the new cutout, so the status bar follows and comes back to its height; ship Hide and Render apps below cutout area"
+apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_display_cutout.patch" "Display cutout: ro.support_hide_display_cutout, needed by Render apps below cutout area"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_allow_app_downgrade.patch" "PackageInstaller/PMS: allow installing a lower versionCode over an existing app instead of failing INSTALL_FAILED_VERSION_DOWNGRADE"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_packageinstaller_bundles.patch" "PackageInstaller: install XAPK, APKM and APKS bundles, only the splits this device needs, with OBB files"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_packageinstaller_delete_apk.patch" "PackageInstaller: Delete APK after installing checkbox, off by default"
