@@ -51,6 +51,14 @@ public final class Startup extends BroadcastReceiver {
         }
     }
 
+    /** Starts every service whose setting is on; one that runs already just re-reads it. */
+    static void startServices(Context context) {
+        org.lineageos.device.DeviceSettings.iris.IrisMemcService.sync(context);
+        org.lineageos.device.DeviceSettings.network.Smart5gService.sync(context);
+        org.lineageos.device.DeviceSettings.bluetooth.CodecLockService.sync(context);
+        org.lineageos.device.DeviceSettings.network.BandAuto.sync(context);
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) {
@@ -75,16 +83,13 @@ public final class Startup extends BroadcastReceiver {
                 DeviceSettings.restoreFastChargeSetting(context);
                 DeviceSettings.restoreVibStrengthSetting(context);
                 DeviceSettings.restoreVideoEnhance(context);
-                org.lineageos.device.DeviceSettings.iris.IrisMemcService.sync(context);
-                org.lineageos.device.DeviceSettings.network.Smart5gService.sync(context);
+                startServices(context);
                 org.lineageos.device.DeviceSettings.network.DualWifi.apply(context);
                 // "Apps on mobile data" is gone: give apps it moved back to the default network.
                 if (!android.net.ConnectivitySettingsManager.getMobileDataPreferredUids(context).isEmpty()) {
                     android.net.ConnectivitySettingsManager.setMobileDataPreferredUids(context,
                             java.util.Collections.emptySet());
                 }
-                org.lineageos.device.DeviceSettings.bluetooth.CodecLockService.sync(context);
-                org.lineageos.device.DeviceSettings.network.BandAuto.sync(context);
                 initMaterialEffectSettings(context);
                 org.lineageos.device.DeviceSettings.audioshare.SeparateAppSoundManager.getInstance(context).updateRouting();
 

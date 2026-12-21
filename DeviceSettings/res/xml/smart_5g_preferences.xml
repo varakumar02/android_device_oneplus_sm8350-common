@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 The AxionOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <SwitchPreferenceCompat
+        android:key="smart_5g"
+        android:defaultValue="false"
+        android:title="@string/smart_5g_title"
+        android:summary="@string/smart_5g_summary" />
+
+    <Preference
+        android:key="smart_5g_status"
+        android:persistent="false"
+        android:selectable="false"
+        android:title="@string/smart_5g_status" />
+
+    <PreferenceCategory
+        android:key="smart_5g_rules"
+        android:title="@string/smart_5g_rules">
+
+        <SwitchPreferenceCompat
+            android:key="smart_5g_wifi"
+            android:defaultValue="true"
+            android:dependency="smart_5g"
+            android:title="@string/smart_5g_rule_wifi"
+            android:summary="@string/smart_5g_rule_wifi_summary" />
+
+        <SwitchPreferenceCompat
+            android:key="smart_5g_screen"
+            android:defaultValue="true"
+            android:dependency="smart_5g"
+            android:title="@string/smart_5g_rule_screen"
+            android:summary="@string/smart_5g_rule_screen_summary" />
+
+        <SwitchPreferenceCompat
+            android:key="smart_5g_saver"
+            android:defaultValue="true"
+            android:dependency="smart_5g"
+            android:title="@string/smart_5g_rule_saver"
+            android:summary="@string/smart_5g_rule_saver_summary" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/dual_wifi_activity">
+
+        <Preference
+            android:key="smart_5g_log"
+            android:persistent="false"
+            android:selectable="false" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

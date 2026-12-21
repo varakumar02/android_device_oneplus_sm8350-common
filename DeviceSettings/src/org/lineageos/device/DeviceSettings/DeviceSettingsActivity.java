@@ -25,6 +25,9 @@ import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
+import org.lineageos.device.DeviceSettings.dock.SmartDockService;
+import org.lineageos.device.DeviceSettings.network.DualWifi;
+
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 
 public final class DeviceSettingsActivity extends CollapsingToolbarBaseActivity
@@ -42,6 +45,12 @@ public final class DeviceSettingsActivity extends CollapsingToolbarBaseActivity
         }
 
         if (savedInstanceState == null) {
+            // Android stops restarting them after two crashes in a row.
+            Startup.startServices(getApplicationContext());
+            if (!DualWifi.state().running) {
+                DualWifi.apply(getApplicationContext());
+            }
+            SmartDockService.restoreState(getApplicationContext());
             getSupportFragmentManager().beginTransaction()
                     .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
                     .replace(com.android.settingslib.collapsingtoolbar.R.id.content_frame,
