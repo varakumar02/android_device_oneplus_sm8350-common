@@ -47,7 +47,7 @@ index 10aa988..1725d1b 100644
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index c61fd91..96371cf 100644
+index c61fd91..60e9875 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 @@ -16,8 +16,8 @@
@@ -61,7 +61,7 @@ index c61fd91..96371cf 100644
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -30,461 +30,351 @@ import androidx.compose.foundation.layout.padding
+@@ -30,461 +30,358 @@ import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.windowInsetsPadding
  import androidx.compose.foundation.rememberScrollState
  import androidx.compose.foundation.verticalScroll
@@ -91,6 +91,7 @@ index c61fd91..96371cf 100644
 +import com.android.axion.axionparts.ui.screens.kernel.ProfileMenu
 +import com.android.axion.axionparts.ui.screens.kernel.namedOptions
 +import com.android.axion.axionparts.ui.screens.kernel.profileIcon
++import com.android.axion.axionparts.ui.screens.kernel.profileName
 +import com.android.axion.axionparts.ui.screens.kernel.profiles
 +import com.android.axion.axionparts.ui.screens.kernel.rememberKernelManagerState
 +import com.android.axion.axionparts.ui.screens.kernel.shownProfile
@@ -237,6 +238,12 @@ index c61fd91..96371cf 100644
 +                    profiles = state.profiles() + AxKernelManager.PROFILE_CUSTOM,
 +                    chosen = chosen,
 +                    onChoose = { state.save(AxKernelManager.SETTING_PROFILE, it) },
++                    // A governor without a preset, like walt, is named
++                    chosenName =
++                        state.defaultGovernor
++                            ?.takeIf { chosen == AxKernelManager.PROFILE_DEFAULT }
++                            ?.let { stringResource(R.string.kernel_value_default, it) }
++                            ?: profileName(chosen),
 +                    icon = profileIcon(chosen),
 +                    fullWidth = true,
 +                )
@@ -725,7 +732,7 @@ index c61fd91..96371cf 100644
 +            SwitchPreference(
 +                title = switchTitle,
 +                checked = on,
-+                onCheckedChange = { state.save(setting, if (it) null else "0") },
++                onCheckedChange = { state.save(setting, if (it) "1" else null) },
              )
          }
 +        limited.forEach { domain -> item { FrequencyCard(state, domain, on) } }
@@ -973,10 +980,10 @@ index 0000000..68e2753
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
 new file mode 100644
-index 0000000..66c4db1
+index 0000000..9fa4011
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,187 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1068,14 +1075,15 @@ index 0000000..66c4db1
 +    val defaultGovernor: String?
 +        get() = governors.map { it.defaultText }.distinct().singleOrNull()
 +
-+    /** The chosen profile. Governors saved before there were profiles count as custom. */
++    /** The chosen profile, or the one that matches what the kernel runs when none was chosen. */
 +    val profile: String
 +        get() =
 +            saved[AxKernelManager.SETTING_PROFILE]
-+                ?: if (governors.any { it.currentText != it.defaultText }) {
-+                    AxKernelManager.PROFILE_CUSTOM
-+                } else {
++                ?: if (governors.all { it.currentText == it.defaultText }) {
 +                    AxKernelManager.PROFILE_DEFAULT
++                } else {
++                    governors.map { it.currentText }.distinct().singleOrNull()?.takeIf { it in PRESETS }
++                        ?: AxKernelManager.PROFILE_CUSTOM
 +                }
 +
 +    /** Profile per package. */
@@ -1089,7 +1097,7 @@ index 0000000..66c4db1
 +
 +    fun control(type: Int): AxKernelControl? = controls.find { it.type == type }
 +
-+    fun limitsOn(setting: String): Boolean = saved[setting] != "0"
++    fun limitsOn(setting: String): Boolean = saved[setting] == "1"
 +
 +    /** What is saved for a control that only changes at boot, or its default. */
 +    fun wanted(control: AxKernelControl): String =
@@ -1165,10 +1173,10 @@ index 0000000..66c4db1
 +private const val APPLY_MS = 400L
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 new file mode 100644
-index 0000000..840becd
+index 0000000..f12dd48
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,183 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1226,7 +1234,7 @@ index 0000000..840becd
 +import com.android.internal.kernel.AxKernelControl
 +import com.android.internal.kernel.AxKernelManager
 +
-+private val PRESETS = listOf("performance", "schedutil", "powersave", "conservative")
++internal val PRESETS = listOf("performance", "schedutil", "powersave", "conservative")
 +
 +/**
 + * The presets every cluster can run. A device whose clusters boot with another governor (walt,
@@ -1283,6 +1291,7 @@ index 0000000..840becd
 +    profiles: List<String>,
 +    chosen: String,
 +    onChoose: (String) -> Unit,
++    chosenName: String = profileName(chosen),
 +    icon: ImageVector? = null,
 +    iconDrawable: Drawable? = null,
 +    fullWidth: Boolean = false,
@@ -1292,7 +1301,7 @@ index 0000000..840becd
 +    BoxWithConstraints {
 +        BasePreference(
 +            title = title,
-+            summary = profileName(chosen),
++            summary = chosenName,
 +            icon = icon,
 +            iconDrawable = iconDrawable,
 +            modifier = Modifier.clickable(role = Role.DropdownList) { open = true },

@@ -119,7 +119,7 @@ index 5be81e9..d51cdeb 100644
                  + ", labels=" + Arrays.toString(mValueLabels)
                  + '}';
 diff --git a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
-index a61c3b9..991b26e 100644
+index a61c3b9..b4c5c5c 100644
 --- a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
 +++ b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
 @@ -24,6 +24,23 @@ import java.util.Objects;
@@ -131,9 +131,9 @@ index a61c3b9..991b26e 100644
 +     * own id: a frequency as a number, the others by name. No saved value means the default.
 +     */
 +    public static final String SETTING_PROFILE = "ax_km_profile";
-+    /** 0: CPU frequency limits stay at their defaults, whatever is saved. */
++    /** 1: the saved CPU frequency limits are used. Otherwise, also when not set: the defaults. */
 +    public static final String SETTING_CPU_LIMITS = "ax_km_cpu_limits";
-+    /** 0: GPU frequency limits stay at their defaults, whatever is saved. */
++    /** 1: the saved GPU frequency limits are used. Otherwise, also when not set: the defaults. */
 +    public static final String SETTING_GPU_LIMITS = "ax_km_gpu_limits";
 +    /** "package=profile", separated by ';'. */
 +    public static final String SETTING_APP_PROFILES = "ax_km_app_profiles";
@@ -679,7 +679,7 @@ index 0000000..bff8bf1
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-index 479c410..ca634fc 100644
+index 479c410..8f8850c 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 @@ -14,21 +14,25 @@
@@ -936,7 +936,7 @@ index 479c410..ca634fc 100644
 +        if (max == null) return;
 +        String setting = min.type == AxKernelControl.TYPE_CPU_MIN_FREQ
 +                ? AxKernelManager.SETTING_CPU_LIMITS : AxKernelManager.SETTING_GPU_LIMITS;
-+        boolean on = Settings.Secure.getIntForUser(mResolver, setting, 1,
++        boolean on = Settings.Secure.getIntForUser(mResolver, setting, 0,
 +                UserHandle.USER_CURRENT) != 0;
 +        int maxValue = on ? max.getSavedValue(mResolver) : max.defaultValue;
 +        int minValue = Math.min(on ? min.getSavedValue(mResolver) : min.defaultValue, maxValue);

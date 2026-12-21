@@ -50,10 +50,10 @@ index 0000000..f562b68
 +        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
 +</vector>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index f7e67b8..2cee356 100644
+index 1725d1b..aa40678 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -492,6 +492,7 @@
+@@ -491,6 +491,7 @@
      <string name="mhz_format">%1$d MHz</string>
      
      <!-- Quick Settings Tile -->
@@ -217,7 +217,7 @@ index 0000000..da10a90
 +    }
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
-index 840becd..8348e83 100644
+index f12dd48..7d0e5d1 100644
 --- a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 @@ -16,6 +16,7 @@
