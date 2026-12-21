@@ -39,6 +39,8 @@ apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kerne
 apply_patch "axion_sdk" "../$PATCH_DIR/axion_sdk_kernel_manager_xml_options.patch" "Kernel Manager config: optional io-scheduler and tcp-congestion tags"
 apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager_xml_names.patch" "Kernel Manager config: file names of alioth, garnet and munch without the invisible character"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_allow_app_downgrade.patch" "PackageInstaller/PMS: allow installing a lower versionCode over an existing app instead of failing INSTALL_FAILED_VERSION_DOWNGRADE"
+apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_packageinstaller_bundles.patch" "PackageInstaller: install XAPK, APKM and APKS bundles, only the splits this device needs, with OBB files"
+apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_packageinstaller_delete_apk.patch" "PackageInstaller: Delete APK after installing checkbox, off by default"
 apply_patch "lineage-sdk" "../$PATCH_DIR/lineage_sdk_advanced_reboot_default_on.patch" "PowerMenuUtils: default advanced_reboot to enabled (no def_advanced_reboot resource exists to seed it any other way)"
 apply_patch "packages/apps/LineageParts" "../../../$PATCH_DIR/lineageparts_advanced_reboot_default_on.patch" "Power menu settings: default the Advanced restart switch preference to checked, matching the PowerMenuUtils default"
 apply_patch "packages/apps/Settings" "../../../$PATCH_DIR/packages_apps_settings_fixed_refresh_rate.patch" "Settings Display: the refresh rate list sets a fixed rate (min = peak = the chosen mode), titled Screen refresh rate"
