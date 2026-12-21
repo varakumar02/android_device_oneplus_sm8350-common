@@ -160,16 +160,10 @@
     <string name="storage_enable_title">Storage I/O Manual Control</string>
     <string name="storage_enable_summary">Override the active profile with an available kernel I/O scheduler</string>
 
-    <string name="io_scheduler_title">I/O Scheduler</string>
-    <string name="io_scheduler_dialog_title">Select I/O Scheduler</string>
 
-    <string name="kernel_tuning_title">Kernel tuning</string>
 
     <!-- Network Kernel Tuning -->
     <string name="network_kernel_category_title">Network Kernel Tuning</string>
-    <string name="tcp_congestion_title">TCP Congestion Control</string>
-    <string name="tcp_congestion_summary">Select kernel TCP congestion algorithm (BBR, CUBIC, RENO)</string>
-    <string name="tcp_congestion_dialog_title">Select TCP Congestion Control</string>
 
     <string name="governor_restricted_powersave">%s is not available in PowerSave mode</string>
     <string name="governor_restricted_performance">%s is not available in Performance mode</string>
