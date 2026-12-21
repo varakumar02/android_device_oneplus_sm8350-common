@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:layout_marginBottom="20dp"
-            android:text="Advanced 5G Voice controls, hardware channel guide, and complete diagnostic metrics explanation"
+            android:text="Hardware channel guide and complete diagnostic metrics explanation"
             android:textSize="11sp"
             android:textColor="@color/text_secondary_color" />
 
@@ -42,57 +42,10 @@
                 android:id="@+id/dialog_title_radio"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Radio &amp; Voice Controls"
+                android:text="Page Colors"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:textColor="#E5A376" />
-
-            <!-- Vo5G Switch -->
-            <RelativeLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentStart="true"
-                    android:layout_toStartOf="@+id/dialog_switch_vonr"
-                    android:orientation="vertical"
-                    android:paddingEnd="12dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Force Vo5G (Voice over 5G / VoNR)"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary_color" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Enables ultra-HD voice calls directly over 5G Standalone (SA) towers. Eliminates 4G VoLTE fallback during phone calls for faster call setup and lower latency."
-                        android:textSize="10sp"
-                        android:textColor="@color/text_secondary_color" />
-                </LinearLayout>
-
-                <Switch
-                    android:id="@+id/dialog_switch_vonr"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentEnd="true"
-                    android:layout_centerVertical="true"
-                    android:thumb="@drawable/m3_switch_thumb_drawable"
-                    android:track="@drawable/m3_switch_track_drawable" />
-            </RelativeLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="12dp"
-                android:background="@color/card_stroke_color" />
 
             <!-- System Monet Dynamic Colors Switch -->
             <RelativeLayout
@@ -185,7 +138,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="• PCell (Primary Cell): Primary anchor channel handling control signals &amp; baseline data connections.\n• SCell (Secondary Cell): Extra component carriers added dynamically (2CC–4CC) to boost download speed.\n• MIMO (Multiple-Input Multiple-Output): 4x4 or 2x2 parallel spatial antenna streams.\n• Rx Chain / Diversity: Active receiver antenna branches (Rx0–Rx3) filtering background noise.\n• Tx Power: Baseband transmit output power (Class 3 23 dBm standard).\n• Modem Temp: Real-time temperature of the Qualcomm SM8350 baseband RF transceiver."
+                android:text="• PCell (Primary Cell): Primary anchor channel handling control signals &amp; baseline data connections.\n• SCell (Secondary Cell): Extra component carriers added dynamically (2CC–4CC) to boost download speed.\n• Modem Temp: Real-time temperature of the Qualcomm SM8350 baseband RF transceiver."
                 android:textSize="10sp"
                 android:textColor="@color/text_secondary_color"
                 android:lineSpacingExtra="4dp" />
@@ -213,7 +166,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="• Active MBN: Qualcomm modem configuration profile binary loaded for your operator.\n• Carrier Config: System carrier overlay package providing operator parameters.\n• IMS VoLTE / VoWiFi / VoNR: Voice over LTE, Wi-Fi, and 5G IP multimedia subsystem status.\n• 5G SIM Privacy (SUCI): Elliptic curve (Curve25519) identity encryption protecting your SIM from IMSI catchers.\n• Air-Interface Ciphering: Active encryption protocol (AES-128 / ZUC EEA2/NEA2) securing over-the-air data.\n• ENDC: E-UTRA-NR Dual Connectivity allowing simultaneous 4G+5G connections in 5G NSA mode.\n• DCNR: Dual Connectivity Needed Restriction flag set by operator."
+                android:text="• Active MBN: Qualcomm modem configuration profile binary loaded for your operator.\n• Carrier Config: System carrier overlay package providing operator parameters.\n• IMS VoLTE / VoWiFi / VoNR: Voice over LTE, Wi-Fi, and 5G IP multimedia subsystem status.\n• ENDC: E-UTRA-NR Dual Connectivity allowing simultaneous 4G+5G connections in 5G NSA mode.\n• DCNR: Dual Connectivity Needed Restriction flag set by operator."
                 android:textSize="10sp"
                 android:textColor="@color/text_secondary_color"
                 android:lineSpacingExtra="4dp" />

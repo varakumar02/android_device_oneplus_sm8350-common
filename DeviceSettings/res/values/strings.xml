@@ -192,7 +192,22 @@
     <string name="network_bands_no_signal">No signal on selected bands. Reset to automatic?</string>
     <!-- %1$d = number of bands modem is currently camped on -->
     <string name="network_bands_status_active">Modem active on %d band(s) \u2014 shown below.</string>
-    <string name="network_bands_status_no_signal">No active band detected. Select bands to force lock.</string>
+    <string name="network_bands_status_no_signal">No band lock active. Select bands to force lock.</string>
+    <string name="network_bands_lock_removed">No 4G or 5G on the locked bands: band lock removed</string>
+    <string name="band_auto_now">In use now: %1$s</string>
+    <string name="band_auto_unknown_operator">This operator is not in the list, so the phone chooses the bands</string>
+    <string name="band_auto_known">This area is known: %1$d measurements</string>
+    <string name="band_auto_learning">Learning this area (%1$d of %2$d measurements). Until then: the usual %3$s bands</string>
+    <string name="band_auto_lost_service">These bands lost service here, so there is no lock for a day</string>
+    <string name="band_auto_why_operator">used by the operator</string>
+    <string name="band_auto_why_seen">seen in this area</string>
+    <string name="band_auto_why_calls">kept so calls work</string>
+    <string name="band_auto_why_weak">left out, weak here</string>
+    <string name="band_auto_why_slow">left out, slow at this hour</string>
+    <string name="band_auto_not_measured">not measured here yet</string>
+    <string name="band_auto_speed">%1$.1f Mbit/s at this hour</string>
+    <string name="band_auto_changed">Last change: %1$s</string>
+    <string name="band_auto_waiting">A change is waiting. It goes in when the screen turns off</string>
     <string name="network_bands_status_error">Could not read band state from modem.</string>
 
     <string name="preset_active_warning">Carrier Speed Preset is active. Select \"Manual / Custom\" to edit individual bands.</string>
