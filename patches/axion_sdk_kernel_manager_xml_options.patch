@@ -1,0 +1,102 @@
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
+index a72aa99..3bb2de0 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
+@@ -88,8 +88,12 @@ final class AxKernelConfigLoader {
+ 
+     private static final String TAG_CPU = "cpu";
+     private static final String TAG_GPU = "gpu";
++    private static final String TAG_IO_SCHEDULER = "io-scheduler";
++    private static final String TAG_TCP_CONGESTION = "tcp-congestion";
+ 
+     private static final String ATTR_ID = "id";
++    private static final String ATTR_DISKS = "disks";
++    private static final String ATTR_ENABLED = "enabled";
+     private static final String ATTR_GROUP = "group";
+     private static final String ATTR_MIN_NODE = "minNode";
+     private static final String ATTR_MAX_NODE = "maxNode";
+@@ -138,10 +142,19 @@ final class AxKernelConfigLoader {
+     private AxKernelConfigLoader() {
+     }
+ 
++    /** The optional tags for what is otherwise found without a config. */
++    private static final class Options {
++        /** {@code <io-scheduler disks="sda,sdb" />}: only these; {@code enabled="false"}: none. */
++        String disks = REGEX_DISK;
++        /** {@code <tcp-congestion enabled="false" />} */
++        boolean tcp = true;
++    }
++
+     static void load(ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++        Options options = new Options();
+         for (File file : CONFIG_FILES) {
+             if (file.isFile()) {
+-                parseConfigFile(file, controls, metricsConfig);
++                parseConfigFile(file, controls, metricsConfig, options);
+                 if (hasCpuControls(controls) || hasGpuControls(controls)) {
+                     break;
+                 }
+@@ -153,13 +166,13 @@ final class AxKernelConfigLoader {
+         if (!hasGpuControls(controls)) {
+             findGpuFallback(controls, metricsConfig);
+         }
+-        findIoScheduler(controls);
+-        findTcpCongestion(controls);
++        findIoScheduler(controls, options.disks);
++        if (options.tcp) findTcpCongestion(controls);
+     }
+ 
+     /** One control for all disks of the internal storage: UFS shows several, eMMC and NVMe one. */
+-    private static void findIoScheduler(ArrayList<KernelControlNode> controls) {
+-        String[] disks = new File(DIR_BLOCK).list((dir, name) -> name.matches(REGEX_DISK));
++    private static void findIoScheduler(ArrayList<KernelControlNode> controls, String wanted) {
++        String[] disks = new File(DIR_BLOCK).list((dir, name) -> name.matches(wanted));
+         if (disks == null) return;
+         Arrays.sort(disks);
+         List<String> paths = new ArrayList<>();
+@@ -194,9 +207,10 @@ final class AxKernelConfigLoader {
+                 indexedValues(names.length), names, names));
+     }
+ 
+-    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig, Options options) {
+         try (FileInputStream stream = new FileInputStream(file)) {
+-            readConfig(Xml.resolvePullParser(stream), controls, metricsConfig);
++            readConfig(Xml.resolvePullParser(stream), controls, metricsConfig, options);
+         } catch (IOException | XmlPullParserException e) {
+             Slog.w(TAG, "Failed to read " + file, e);
+         }
+@@ -218,7 +232,8 @@ final class AxKernelConfigLoader {
+         return false;
+     }
+ 
+-    private static void readConfig(TypedXmlPullParser parser, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig)
++    private static void readConfig(TypedXmlPullParser parser, ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig, Options options)
+             throws IOException, XmlPullParserException {
+         int event;
+         while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
+@@ -226,9 +241,22 @@ final class AxKernelConfigLoader {
+             String tag = parser.getName();
+             if (TAG_CPU.equals(tag)) parseCpu(parser, controls, metricsConfig);
+             if (TAG_GPU.equals(tag)) parseGpu(parser, controls, metricsConfig);
++            if (TAG_IO_SCHEDULER.equals(tag)) {
++                String disks = parser.getAttributeValue(null, ATTR_DISKS);
++                if (!isEnabled(parser)) {
++                    options.disks = "";
++                } else if (!TextUtils.isEmpty(disks)) {
++                    options.disks = disks.trim().replaceAll("[\\s,]+", "|");
++                }
++            }
++            if (TAG_TCP_CONGESTION.equals(tag)) options.tcp = isEnabled(parser);
+         }
+     }
+ 
++    private static boolean isEnabled(TypedXmlPullParser parser) {
++        return !"false".equals(parser.getAttributeValue(null, ATTR_ENABLED));
++    }
++
+     private static String resolveCpuId(String id, String name, String node, int index) {
+         if (!TextUtils.isEmpty(id)) {
+             return id;

@@ -1,0 +1,12 @@
+diff --git "a/prebuilts/ax_kernel_manager_alioth.xml\342\200\216" b/prebuilts/ax_kernel_manager_alioth.xml
+similarity index 100%
+rename from "prebuilts/ax_kernel_manager_alioth.xml\342\200\216"
+rename to prebuilts/ax_kernel_manager_alioth.xml
+diff --git "a/prebuilts/ax_kernel_manager_garnet.xml\342\200\216" b/prebuilts/ax_kernel_manager_garnet.xml
+similarity index 100%
+rename from "prebuilts/ax_kernel_manager_garnet.xml\342\200\216"
+rename to prebuilts/ax_kernel_manager_garnet.xml
+diff --git "a/prebuilts/ax_kernel_manager_munch.xml\342\200\216" b/prebuilts/ax_kernel_manager_munch.xml
+similarity index 100%
+rename from "prebuilts/ax_kernel_manager_munch.xml\342\200\216"
+rename to prebuilts/ax_kernel_manager_munch.xml
