@@ -501,7 +501,7 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
     public static void restoreFastChargeSetting(Context context) {
         if (Utils.fileWritable(FILE_FAST_CHARGE)) {
             boolean value = PreferenceManager.getDefaultSharedPreferences(context)
-                    .getBoolean(KEY_USB2_SWITCH, Utils.getFileValueAsBoolean(FILE_FAST_CHARGE, false));
+                    .getBoolean(KEY_USB2_SWITCH, true);
             Utils.writeValue(FILE_FAST_CHARGE, value ? "1" : "0");
         }
     }
