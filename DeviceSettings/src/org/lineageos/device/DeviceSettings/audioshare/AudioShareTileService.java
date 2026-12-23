@@ -5,6 +5,7 @@
 
 package org.lineageos.device.DeviceSettings.audioshare;
 
+import android.app.PendingIntent;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothCodecConfig;
@@ -177,7 +178,8 @@ public class AudioShareTileService extends TileService {
     private void launchActivity() {
         Intent intent = new Intent(this, AudioShareActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivityAndCollapse(intent);
+        startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent,
+                PendingIntent.FLAG_IMMUTABLE));
     }
 
     private BluetoothDevice getActiveA2dpDevice() {
