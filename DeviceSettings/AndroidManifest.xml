@@ -70,6 +70,17 @@
         <activity android:name=".DeviceSettings"
             android:exported="false" />
 
+        <!-- Long press on any of the Quick Settings tiles: opens that tile's screen -->
+        <activity
+            android:name=".TilePreferencesActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
+
         <!-- KeyHandler removed -->
 
         <receiver android:name=".RingPickupReceiver"
@@ -135,12 +146,7 @@
             android:label="@string/dual_wifi_title"
             android:theme="@style/Theme.DeviceSettings"
             android:enableOnBackInvokedCallback="true"
-            android:exported="true">
-            <!-- long press on the tile -->
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
-            </intent-filter>
-        </activity>
+            android:exported="true" />
 
         <service
             android:name=".network.DualWifiTileService"
