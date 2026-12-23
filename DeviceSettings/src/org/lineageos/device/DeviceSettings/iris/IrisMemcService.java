@@ -15,12 +15,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.ArraySet;
 import android.util.Log;
+import android.view.Display;
 import android.widget.Toast;
 
 import androidx.preference.PreferenceManager;
@@ -81,6 +83,42 @@ public class IrisMemcService extends Service {
     // The HDR formal type the chip was last set to, HDR_FORMAL_NONE in bypass.
     private int mFormal = HDR_FORMAL_NONE;
     private String mLastTop;
+    // Refresh rate of the built-in display when MEMC was last requested, and whether it has
+    // been different since (it may be back at the same rate when the switch has settled).
+    private float mRequestedRate;
+    private boolean mRateChanged;
+
+    // A refresh rate switch (120 -> 60 -> 120 when a video starts) puts the Iris service back
+    // in passthrough mode, so the request is sent again once the switch has settled.
+    private final DisplayManager.DisplayListener mDisplayListener =
+            new DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayChanged(int displayId) {
+                    if (displayId == Display.DEFAULT_DISPLAY && mFormal != HDR_FORMAL_NONE) {
+                        if (refreshRate() != mRequestedRate) {
+                            mRateChanged = true;
+                        }
+                        mHandler.removeCallbacks(mResend);
+                        mHandler.postDelayed(mResend, ENTER_DELAY_MS);
+                    }
+                }
+
+                @Override
+                public void onDisplayAdded(int displayId) {}
+
+                @Override
+                public void onDisplayRemoved(int displayId) {}
+            };
+
+    private final Runnable mResend = () -> {
+        if (mFormal == HDR_FORMAL_NONE || !mRateChanged) {
+            return;
+        }
+        Log.i(TAG, "refresh rate changed to " + refreshRate() + ", asking for MEMC again");
+        int formal = mFormal;
+        mFormal = HDR_FORMAL_NONE;
+        setMemc(formal);
+    };
     // The HAL repeats its callback for every frame while it enters MEMC, and
     // again each time it re-enters; the toast is shown once per request.
     private boolean mToastShown;
@@ -153,6 +191,7 @@ public class IrisMemcService extends Service {
         filter.addAction(Intent.ACTION_USER_PRESENT);
         filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         registerReceiver(mReceiver, filter, null, mHandler, Context.RECEIVER_NOT_EXPORTED);
+        getSystemService(DisplayManager.class).registerDisplayListener(mDisplayListener, mHandler);
 
         try {
             ActivityTaskManager.getService().registerTaskStackListener(mTaskListener);
@@ -170,6 +209,7 @@ public class IrisMemcService extends Service {
             Log.e(TAG, "Failed to unregister task stack listener", e);
         }
         unregisterReceiver(mReceiver);
+        getSystemService(DisplayManager.class).unregisterDisplayListener(mDisplayListener);
         PreferenceManager.getDefaultSharedPreferences(this)
                 .unregisterOnSharedPreferenceChangeListener(mEntriesListener);
         mHandler.removeCallbacksAndMessages(null);
@@ -259,7 +299,14 @@ public class IrisMemcService extends Service {
         if (ok) {
             mFormal = formal;
             mToastShown = false;
+            mRequestedRate = refreshRate();
+            mRateChanged = false;
         }
+    }
+
+    private float refreshRate() {
+        Display display = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        return display != null ? display.getRefreshRate() : 0f;
     }
 
     /** Tells the user that MEMC has started. */
