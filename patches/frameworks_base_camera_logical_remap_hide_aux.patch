@@ -1,0 +1,39 @@
+diff --git a/core/java/android/hardware/Camera.java b/core/java/android/hardware/Camera.java
+--- a/core/java/android/hardware/Camera.java
++++ b/core/java/android/hardware/Camera.java
+@@ -287,6 +287,25 @@
+     private static final int CAMERA_FACE_DETECTION_SW = 1;
+ 
+     /**
++     * Whether cameraserver gives this app the logical multi-camera as camera 0
++     * (OnePlus Settings > Camera): the switch, then the app's own choice, else the default list.
++     *
++     * @hide
++     */
++    public static boolean isLogicalRemapApp(String packageName) {
++        if (SystemProperties.get("ro.camera.logical_remap.id").isEmpty()
++                || !SystemProperties.getBoolean("persist.sys.camera_logical_remap", true)) {
++            return false;
++        }
++        String choice = SystemProperties.get("persist.sys.camera_remap." + packageName);
++        if (!choice.isEmpty()) {
++            return choice.equals("1");
++        }
++        return Arrays.asList(SystemProperties.get("ro.camera.logical_remap.packages").split(","))
++                .contains(packageName);
++    }
++
++    /**
+      * @hide
+      */
+     public static boolean shouldExposeAuxCamera() {
+@@ -297,6 +316,9 @@
+         String packageName = ActivityThread.currentOpPackageName();
+         if (packageName == null)
+             return true;
++        // Apps on the logical multi-camera zoom across the lenses inside camera 0.
++        if (isLogicalRemapApp(packageName))
++            return false;
+         List<String> packageList = Arrays.asList(
+                 SystemProperties.get("vendor.camera.aux.packagelist", packageName).split(","));
+         List<String> packageExcludelist = Arrays.asList(

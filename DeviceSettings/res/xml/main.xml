@@ -200,4 +200,23 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="camera"
+        android:title="@string/camera_title">
+
+        <SwitchPreferenceCompat
+            android:key="camera_extension_support"
+            android:icon="@drawable/ic_camera_lens"
+            android:summary="@string/camera_extension_support_summary"
+            android:title="@string/camera_extension_support_title"
+            android:persistent="false" />
+
+        <Preference
+            android:key="camera_apps"
+            android:dependency="camera_extension_support"
+            android:fragment="org.lineageos.device.DeviceSettings.camera.CameraAppsFragment"
+            android:summary="@string/camera_apps_summary"
+            android:title="@string/camera_apps_title" />
+    </PreferenceCategory>
+
 </PreferenceScreen>

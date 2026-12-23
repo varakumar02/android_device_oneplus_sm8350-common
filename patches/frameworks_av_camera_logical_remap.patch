@@ -1,0 +1,126 @@
+diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camera/libcameraservice/CameraService.cpp
+index 562081c..540a8d4 100644
+--- a/services/camera/libcameraservice/CameraService.cpp
++++ b/services/camera/libcameraservice/CameraService.cpp
+@@ -898,6 +898,7 @@ Status CameraService::createDefaultRequest(const std::string& unresolvedCameraId
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
+     }
+     std::string cameraId = cameraIdOptional.value();
++    cameraId = remapToLogicalCamera(cameraId);
+ 
+     binder::Status res;
+     if (request == nullptr) {
+@@ -962,6 +963,7 @@ Status CameraService::isSessionConfigurationWithParametersSupported(
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
+     }
+     std::string cameraId = cameraIdOptional.value();
++    cameraId = remapToLogicalCamera(cameraId);
+ 
+     if (supported == nullptr) {
+         std::string msg = fmt::sprintf("Camera %s: Invalid 'support' input!",
+@@ -1067,6 +1069,7 @@ Status CameraService::getSessionCharacteristics(const std::string& unresolvedCam
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
+     }
+     std::string cameraId = cameraIdOptional.value();
++    cameraId = remapToLogicalCamera(cameraId);
+ 
+     if (shouldRejectSystemCameraConnection(cameraId)) {
+         return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+@@ -1243,6 +1246,41 @@ Status CameraService::injectSessionParams(
+     return Status::ok();
+ }
+ 
++static const std::string& logicalRemapId() {
++    static const std::string id = android::base::GetProperty("ro.camera.logical_remap.id", "");
++    return id;
++}
++
++// OnePlus Settings > Camera: the switch, then the app's own choice
++// (persist.sys.camera_remap.<package> = 1 or 0), else the default list.
++// Read on every call, so a change applies at the next camera open.
++static bool isLogicalRemapPackage(const std::string& packageName) {
++    if (packageName.empty()
++            || !android::base::GetBoolProperty("persist.sys.camera_logical_remap", true)) {
++        return false;
++    }
++    std::string choice = android::base::GetProperty("persist.sys.camera_remap." + packageName, "");
++    if (!choice.empty()) {
++        return choice == "1";
++    }
++    static const std::vector<std::string> defaults = android::base::Split(
++            android::base::GetProperty("ro.camera.logical_remap.packages", ""), ",");
++    return std::find(defaults.begin(), defaults.end(), packageName) != defaults.end();
++}
++
++std::string CameraService::remapToLogicalCamera(const std::string& cameraId) const {
++    if (cameraId != "0" || logicalRemapId().empty()
++            || !isLogicalRemapPackage(getPackageNameFromUid(getCallingUid()))) {
++        return cameraId;
++    }
++    return logicalRemapId();
++}
++
++bool CameraService::isLogicalRemapTarget(const std::string& cameraId) const {
++    return !logicalRemapId().empty() && cameraId == logicalRemapId()
++            && isLogicalRemapPackage(getPackageNameFromUid(getCallingUid()));
++}
++
+ std::optional<std::string> CameraService::resolveCameraId(
+         const std::string& inputCameraId,
+         int32_t deviceId,
+@@ -1384,6 +1422,7 @@ Status CameraService::getCameraCharacteristics(const std::string& unresolvedCame
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
+     }
+     std::string cameraId = cameraIdOptional.value();
++    cameraId = remapToLogicalCamera(cameraId);
+ 
+     if (shouldRejectSystemCameraConnection(cameraId)) {
+         return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION, "Unable to retrieve camera"
+@@ -1871,7 +1910,8 @@ Status CameraService::validateClientPermissionsLocked(
+     bool checkPermissionForCamera =
+             hasPermissionsForCamera(cameraId, clientAttributionWithDeviceId);
+     if (callingPid != getpid() &&
+-                (deviceKind != SystemCameraKind::SYSTEM_ONLY_CAMERA) && !checkPermissionForCamera) {
++                (deviceKind != SystemCameraKind::SYSTEM_ONLY_CAMERA
++                        || isLogicalRemapTarget(cameraId)) && !checkPermissionForCamera) {
+         ALOGE("Permission Denial: can't use the camera pid=%d, uid=%d", clientPid, clientUid);
+         return STATUS_ERROR_FMT(ERROR_PERMISSION_DENIED,
+                 "Caller \"%s\" (PID %d, UID %d) cannot open camera \"%s\" without camera permission",
+@@ -2363,6 +2403,11 @@ bool CameraService::shouldRejectSystemCameraConnection(const std::string& camera
+     if (isCallerCameraServerNotDelegating()) {
+         return false;
+     }
++    // A listed app reaching the logical camera through its camera "0".
++    if (systemCameraKind == SystemCameraKind::SYSTEM_ONLY_CAMERA
++            && isLogicalRemapTarget(cameraId)) {
++        return false;
++    }
+     // (2)
+     if (!systemClient && systemCameraKind == SystemCameraKind::HIDDEN_SECURE_CAMERA) {
+         ALOGW("Rejecting access to secure hidden camera %s", cameraId.c_str());
+@@ -2445,6 +2490,7 @@ Status CameraService::connectDeviceImpl(
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
+     }
+     std::string cameraId = cameraIdOptional.value();
++    cameraId = remapToLogicalCamera(cameraId);
+ 
+     bool isNonSystemNdk = clientPackageNameMaybe.size() == 0;
+ 
+diff --git a/services/camera/libcameraservice/CameraService.h b/services/camera/libcameraservice/CameraService.h
+index fe64b7c..8ce8d9e 100644
+--- a/services/camera/libcameraservice/CameraService.h
++++ b/services/camera/libcameraservice/CameraService.h
+@@ -1075,6 +1075,13 @@ private:
+             int32_t deviceId,
+             int32_t devicePolicy);
+ 
++    // For the apps picked in OnePlus Settings > Camera, camera "0" is the HAL's logical
++    // multi-camera ro.camera.logical_remap.id: their zoom then moves across the lenses inside one
++    // camera instead of closing it and opening another. The logical camera may be system-only;
++    // these apps may open it through "0" only, and still need the CAMERA permission.
++    std::string remapToLogicalCamera(const std::string& cameraId) const;
++    bool isLogicalRemapTarget(const std::string& cameraId) const;
++
+     // Circular buffer for storing event logging for dumps
+     RingBuffer<std::string> mEventLog;
+     Mutex mLogLock;
