@@ -15,7 +15,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.Handler;
 import android.os.Looper;
@@ -146,33 +145,24 @@ public class AudioShareTileService extends TileService {
             return;
         }
 
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        boolean isSharing = mSharingManager.inSharingMode();
-
-        if (isSharing) {
-            Log.i(TAG, "onClick: stopping sharing");
-            mSharingManager.stopSharing();
-            updateTile();
-        } else {
-            BluetoothDevice secondary = getCandidateSecondaryDevice();
-            if (secondary == null) {
-                Log.i(TAG, "onClick: no candidate secondary device, toggling master switch and opening UI");
-                boolean curMaster = (mSharingManager != null && mSharingManager.isA2dpSharingEnabled());
-                boolean newMaster = !curMaster;
-                if (mSharingManager != null) {
-                    mSharingManager.setA2dpSharingEnabled(newMaster);
-                }
-                launchActivity();
-                return;
+        // The tile is the Audio Sharing switch: on starts sharing when a second
+        // headset is connected, off stops it.
+        if (mSharingManager.isA2dpSharingEnabled()) {
+            Log.i(TAG, "onClick: turning audio sharing off");
+            if (mSharingManager.inSharingMode()) {
+                mSharingManager.stopSharing();
             }
-
-            Log.i(TAG, "onClick: enabling master switch and starting sharing to " + secondary.getAddress());
-            if (mSharingManager != null) {
-                mSharingManager.setA2dpSharingEnabled(true);
+            mSharingManager.setA2dpSharingEnabled(false);
+        } else {
+            mSharingManager.setA2dpSharingEnabled(true);
+            BluetoothDevice secondary = getCandidateSecondaryDevice();
+            Log.i(TAG, "onClick: turning audio sharing on"
+                    + (secondary != null ? ", sharing to " + secondary.getAddress() : ""));
+            if (secondary != null) {
                 mSharingManager.startSharing(secondary, OplusA2dpSharingManager.SHARING_TYPE_BONDED);
             }
-            updateTile();
         }
+        updateTile();
     }
 
     private void launchActivity() {
@@ -223,6 +213,8 @@ public class AudioShareTileService extends TileService {
         if (tile == null) return;
 
         boolean isSharing = (mSharingManager != null) && mSharingManager.inSharingMode();
+        boolean enabled = (mSharingManager != null) && mBluetoothAdapter != null
+                && mBluetoothAdapter.isEnabled() && mSharingManager.isA2dpSharingEnabled();
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_audio_share));
         tile.setLabel(getString(R.string.audio_share_tile_label));
 
@@ -237,7 +229,7 @@ public class AudioShareTileService extends TileService {
                 tile.setSubtitle(getString(R.string.audio_share_active_status));
             }
         } else {
-            tile.setState(Tile.STATE_INACTIVE);
+            tile.setState(enabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
             BluetoothDevice sec = getCandidateSecondaryDevice();
             if (sec != null) {
                 tile.setSubtitle(getDeviceName(sec));
