@@ -53,6 +53,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * - screen off and mobile data idle: screen off for a minute with little mobile traffic. A real
  *   download while the screen is off brings 5G back; background pings do not.
  *
+ * 5G is never paused on a SIM whose own network type choice has no LTE: only 2G/3G would be left.
+ *
  * Telephony saves the pause, so it outlives this service: every start sends the current answer
  * again, also for a SIM that loads later (after a reboot).
  *
@@ -95,6 +97,7 @@ public class Smart5gService extends Service {
     private boolean mDataBusy;
     private long mLastBytes;
     private Boolean mApplied;
+    private boolean mLteOff;   // a rule holds, but 5G stays on because LTE is off
     private long mAllowedAt;   // 5G given back, not connected yet; 0 = not waiting
     private int mRetries;
     private TelephonyManager mWatched;
@@ -213,7 +216,7 @@ public class Smart5gService extends Service {
                     TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER);
             // The modem leaves network types that a band lock does not name alone: a lock without
             // 5G bands has to turn 5G off here.
-            boolean nr = allowed
+            boolean nr = (allowed || !lteAllowed(sub))
                     && !BandAuto.lockedWithoutNr(context, info.getSubscriptionId());
             long wanted = nr ? mask | TelephonyManager.NETWORK_TYPE_BITMASK_NR
                     : mask & ~TelephonyManager.NETWORK_TYPE_BITMASK_NR;
@@ -306,6 +309,13 @@ public class Smart5gService extends Service {
                 : null;
     }
 
+    /** Whether the network types the user chose for this SIM include LTE. */
+    private static boolean lteAllowed(TelephonyManager sim) {
+        return (sim.getAllowedNetworkTypesForReason(
+                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER)
+                & TelephonyManager.NETWORK_TYPE_BITMASK_LTE) != 0;
+    }
+
     /** Whether the 4G cell in use says that 5G is there too. */
     private static boolean cellOffersNr(ServiceState state) {
         if (state != null) {
@@ -345,6 +355,7 @@ public class Smart5gService extends Service {
                 mAllowedAt = 0;
                 mHandler.removeCallbacks(mRetry);
             }
+            evaluate();   // LTE may have been turned off or on in the network settings
             notifyListeners();
         }
     }
@@ -366,6 +377,11 @@ public class Smart5gService extends Service {
                 && SystemClock.elapsedRealtime() - mScreenOffAt >= SCREEN_IDLE_MS) {
             reason = getString(R.string.smart_5g_reason_screen);
         }
+        TelephonyManager sim = reason == null ? null : dataSim(this);
+        boolean lteOff = sim != null && !lteAllowed(sim);
+        if (lteOff) {
+            reason = null;
+        }
         boolean allowed = reason == null;
         if (mApplied == null || mApplied != allowed) {
             // the first "5G on" at start is not a switch, keep it out of the log
@@ -383,6 +399,10 @@ public class Smart5gService extends Service {
                 mHandler.postDelayed(mRetry, RETRY_MS);
             }
         }
+        if (lteOff && !mLteOff) {
+            addLog(getString(R.string.smart_5g_log_lte_off));
+        }
+        mLteOff = lteOff;
         if (!Objects.equals(sReason, reason)) {
             sReason = reason;
             notifyListeners();

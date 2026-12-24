@@ -324,6 +324,7 @@
     <string name="smart_5g_log_on">5G allowed again</string>
     <string name="smart_5g_log_connected">Connected to 5G after %1$d s</string>
     <string name="smart_5g_log_off">5G paused: %1$s</string>
+    <string name="smart_5g_log_lte_off">5G stays on: LTE is turned off</string>
     <string name="dual_wifi_title">Dual Wi-Fi</string>
     <string name="dual_wifi_summary">Keeps a second Wi-Fi connected as a backup. If your Wi-Fi stops working, apps move to the backup instead of mobile data.</string>
     <string name="dual_wifi_use">Use Dual Wi-Fi</string>
