@@ -52,6 +52,7 @@ import org.lineageos.device.DeviceSettings.dock.SmartDockService;
 import org.lineageos.internal.util.FileUtils;
 import org.lineageos.device.DeviceSettings.bluetooth.CodecLockService;
 import org.lineageos.device.DeviceSettings.camera.CameraAppsFragment;
+import org.lineageos.device.DeviceSettings.display.LtpoService;
 import org.lineageos.device.DeviceSettings.iris.IrisMemcService;
 import org.lineageos.device.DeviceSettings.network.DualWifi;
 
@@ -128,6 +129,22 @@ public class DeviceSettings extends SettingsBasePreferenceFragment
             });
         }
         
+        if (!LtpoService.isSupported(getContext())) {
+            if (irisCategory != null && irisCategory.getParent() != null) {
+                ((PreferenceGroup) irisCategory).removePreference(findPreference(LtpoService.KEY_LTPO));
+                ((PreferenceGroup) irisCategory).removePreference(findPreference(LtpoService.KEY_MIN_RATE));
+            }
+        } else {
+            Preference.OnPreferenceChangeListener ltpoListener = (pref, value) -> {
+                // The new value is stored after this returns.
+                Context context = getContext().getApplicationContext();
+                new Handler(Looper.getMainLooper()).post(() -> LtpoService.sync(context));
+                return true;
+            };
+            findPreference(LtpoService.KEY_LTPO).setOnPreferenceChangeListener(ltpoListener);
+            findPreference(LtpoService.KEY_MIN_RATE).setOnPreferenceChangeListener(ltpoListener);
+        }
+
         if (!RingPickupService.isSupported(getContext())) {
             getPreferenceScreen().removePreference(findPreference("calls"));
         }

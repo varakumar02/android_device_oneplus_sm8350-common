@@ -21,6 +21,10 @@
          IrisMemcService run. -->
     <bool name="config_irisMemcSupported">false</bool>
 
+    <!-- Whether the panel has OPLUS ADFR (LTPO adaptive refresh) driven through the
+         display composer. Shows the LTPO switch and lets LtpoService run. -->
+    <bool name="config_ltpoSupported">false</bool>
+
     <!-- Video player activities (package/class) MEMC is switched on for while
          they are on top. Only the class name is compared. An item without a
          class is a package and matches all of its activities. -->

@@ -130,6 +130,11 @@
             android:name=".iris.IrisMemcService"
             android:exported="false" />
 
+        <!-- OPLUS ADFR / LTPO (devices with config_ltpoSupported only) -->
+        <service
+            android:name=".display.LtpoService"
+            android:exported="false" />
+
         <service
             android:name=".network.Smart5gService"
             android:exported="false" />

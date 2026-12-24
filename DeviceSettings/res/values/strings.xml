@@ -26,6 +26,9 @@
     <string name="iris_memc_started">Motion smoothing started</string>
     <string name="iris_memc_apps_title">Apps</string>
     <string name="iris_memc_apps_summary">Choose the apps and screens motion smoothing works in</string>
+    <string name="ltpo_title">LTPO adaptive refresh</string>
+    <string name="ltpo_summary">Holds 120 Hz while the panel itself lowers its refresh rate on still content and goes back up as soon as it changes. Saves battery</string>
+    <string name="ltpo_min_rate_title">Lowest refresh rate</string>
     <string name="iris_memc_apps_hint">Tap an app to choose where motion smoothing is used. Apps that are already set up are listed first, with their selected screens</string>
     <string name="iris_memc_whole_app">Whole app</string>
     <string name="iris_memc_whole_app_summary">Use motion smoothing everywhere in this app, not only on the screens ticked below</string>

@@ -35,6 +35,21 @@
             android:fragment="org.lineageos.device.DeviceSettings.iris.IrisAppsFragment"
             android:summary="@string/iris_memc_apps_summary"
             android:title="@string/iris_memc_apps_title" />
+
+        <SwitchPreferenceCompat
+            android:key="ltpo"
+            android:defaultValue="false"
+            android:summary="@string/ltpo_summary"
+            android:title="@string/ltpo_title" />
+
+        <ListPreference
+            android:key="ltpo_min_rate"
+            android:dependency="ltpo"
+            android:defaultValue="10"
+            android:entries="@array/ltpo_min_rate_entries"
+            android:entryValues="@array/ltpo_min_rate_values"
+            android:summary="%s"
+            android:title="@string/ltpo_min_rate_title" />
     </PreferenceCategory>
 
     <PreferenceCategory

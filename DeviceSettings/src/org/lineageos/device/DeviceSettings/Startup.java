@@ -54,6 +54,7 @@ public final class Startup extends BroadcastReceiver {
     /** Starts every service whose setting is on; one that runs already just re-reads it. */
     static void startServices(Context context) {
         org.lineageos.device.DeviceSettings.iris.IrisMemcService.sync(context);
+        org.lineageos.device.DeviceSettings.display.LtpoService.sync(context);
         org.lineageos.device.DeviceSettings.network.Smart5gService.sync(context);
         org.lineageos.device.DeviceSettings.bluetooth.CodecLockService.sync(context);
         org.lineageos.device.DeviceSettings.network.BandAuto.sync(context);
