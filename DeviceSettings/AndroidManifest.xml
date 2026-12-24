@@ -58,6 +58,7 @@
         android:label="@string/device_title"
         android:defaultToDeviceProtectedStorage="true"
         android:directBootAware="true"
+        android:persistent="true"
         android:theme="@style/Theme.DeviceSettings"
         android:exported="true">
 
