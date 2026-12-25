@@ -1,8 +1,16 @@
 diff --git a/services/camera/libcameraservice/CameraService.cpp b/services/camera/libcameraservice/CameraService.cpp
-index 562081c..540a8d4 100644
+index 85578cc..b1395a1 100644
 --- a/services/camera/libcameraservice/CameraService.cpp
 +++ b/services/camera/libcameraservice/CameraService.cpp
-@@ -898,6 +898,7 @@ Status CameraService::createDefaultRequest(const std::string& unresolvedCameraId
+@@ -38,6 +38,7 @@
+ #include <aidl/AidlCameraService.h>
+ #include <android-base/macros.h>
+ #include <android-base/parseint.h>
++#include <android-base/properties.h>
+ #include <android-base/strings.h>
+ #include <android_companion_virtualdevice_flags.h>
+ #include <android/companion/virtualnative/IVirtualDeviceManagerNative.h>
+@@ -895,6 +896,7 @@ Status CameraService::createDefaultRequest(const std::string& unresolvedCameraId
          return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
      }
      std::string cameraId = cameraIdOptional.value();
@@ -10,7 +18,7 @@ index 562081c..540a8d4 100644
  
      binder::Status res;
      if (request == nullptr) {
-@@ -962,6 +963,7 @@ Status CameraService::isSessionConfigurationWithParametersSupported(
+@@ -959,6 +961,7 @@ Status CameraService::isSessionConfigurationWithParametersSupported(
          return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
      }
      std::string cameraId = cameraIdOptional.value();
@@ -18,7 +26,7 @@ index 562081c..540a8d4 100644
  
      if (supported == nullptr) {
          std::string msg = fmt::sprintf("Camera %s: Invalid 'support' input!",
-@@ -1067,6 +1069,7 @@ Status CameraService::getSessionCharacteristics(const std::string& unresolvedCam
+@@ -1064,6 +1067,7 @@ Status CameraService::getSessionCharacteristics(const std::string& unresolvedCam
          return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
      }
      std::string cameraId = cameraIdOptional.value();
@@ -26,7 +34,7 @@ index 562081c..540a8d4 100644
  
      if (shouldRejectSystemCameraConnection(cameraId)) {
          return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
-@@ -1243,6 +1246,41 @@ Status CameraService::injectSessionParams(
+@@ -1240,6 +1244,41 @@ Status CameraService::injectSessionParams(
      return Status::ok();
  }
  
@@ -68,7 +76,7 @@ index 562081c..540a8d4 100644
  std::optional<std::string> CameraService::resolveCameraId(
          const std::string& inputCameraId,
          int32_t deviceId,
-@@ -1384,6 +1422,7 @@ Status CameraService::getCameraCharacteristics(const std::string& unresolvedCame
+@@ -1381,6 +1420,7 @@ Status CameraService::getCameraCharacteristics(const std::string& unresolvedCame
          return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
      }
      std::string cameraId = cameraIdOptional.value();
@@ -76,7 +84,7 @@ index 562081c..540a8d4 100644
  
      if (shouldRejectSystemCameraConnection(cameraId)) {
          return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION, "Unable to retrieve camera"
-@@ -1871,7 +1910,8 @@ Status CameraService::validateClientPermissionsLocked(
+@@ -1868,7 +1908,8 @@ Status CameraService::validateClientPermissionsLocked(
      bool checkPermissionForCamera =
              hasPermissionsForCamera(cameraId, clientAttributionWithDeviceId);
      if (callingPid != getpid() &&
@@ -86,7 +94,7 @@ index 562081c..540a8d4 100644
          ALOGE("Permission Denial: can't use the camera pid=%d, uid=%d", clientPid, clientUid);
          return STATUS_ERROR_FMT(ERROR_PERMISSION_DENIED,
                  "Caller \"%s\" (PID %d, UID %d) cannot open camera \"%s\" without camera permission",
-@@ -2363,6 +2403,11 @@ bool CameraService::shouldRejectSystemCameraConnection(const std::string& camera
+@@ -2344,6 +2385,11 @@ bool CameraService::shouldRejectSystemCameraConnection(const std::string& camera
      if (isCallerCameraServerNotDelegating()) {
          return false;
      }
@@ -98,7 +106,7 @@ index 562081c..540a8d4 100644
      // (2)
      if (!systemClient && systemCameraKind == SystemCameraKind::HIDDEN_SECURE_CAMERA) {
          ALOGW("Rejecting access to secure hidden camera %s", cameraId.c_str());
-@@ -2445,6 +2490,7 @@ Status CameraService::connectDeviceImpl(
+@@ -2426,6 +2472,7 @@ Status CameraService::connectDeviceImpl(
          return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
      }
      std::string cameraId = cameraIdOptional.value();
@@ -107,7 +115,7 @@ index 562081c..540a8d4 100644
      bool isNonSystemNdk = clientPackageNameMaybe.size() == 0;
  
 diff --git a/services/camera/libcameraservice/CameraService.h b/services/camera/libcameraservice/CameraService.h
-index fe64b7c..8ce8d9e 100644
+index fe64b7c..0749517 100644
 --- a/services/camera/libcameraservice/CameraService.h
 +++ b/services/camera/libcameraservice/CameraService.h
 @@ -1075,6 +1075,13 @@ private:
