@@ -7,7 +7,7 @@
   {
     "repository": "varakumar02/android_hardware_oplus",
     "target_path": "hardware/oplus",
-    "branch": "test_upstream"
+    "branch": "6.12"
   },
   {
     "repository": "LineageOS/android_hardware_pixelworks_interfaces",
