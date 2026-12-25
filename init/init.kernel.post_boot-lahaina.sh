@@ -181,11 +181,11 @@ echo 0 > /sys/devices/system/cpu/cpufreq/policy0/schedutil/pl
 
 # configure input boost settings
 if [ $rev == "1.0" ]; then
-	echo "0:1382800" > /sys/devices/system/cpu/cpu_boost/input_boost_freq
+	echo "1382800 0 0 0 0 0 0 0" > /proc/sys/walt/input_boost/input_boost_freq
 else
-	echo "0:1305600" > /sys/devices/system/cpu/cpu_boost/input_boost_freq
+	echo "1305600 0 0 0 0 0 0 0" > /proc/sys/walt/input_boost/input_boost_freq
 fi
-echo 120 > /sys/devices/system/cpu/cpu_boost/input_boost_ms
+echo 120 > /proc/sys/walt/input_boost/input_boost_ms
 
 # configure governor settings for gold cluster
 # NOTE: scaling_governor is owned by AxKernelManager (see silver cluster note
