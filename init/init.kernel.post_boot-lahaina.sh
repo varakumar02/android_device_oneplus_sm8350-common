@@ -338,4 +338,12 @@ case "$console_config" in
 	;;
 esac
 
+# Pin the display and GPU interrupts, their numbers differ between kernels
+for irq in /proc/irq/*/msm_drm; do
+	echo 2 > ${irq%/*}/smp_affinity_list
+done
+for irq in /proc/irq/*/kgsl_3d0_irq; do
+	echo 1 > ${irq%/*}/smp_affinity_list
+done
+
 setprop vendor.post_boot.parsed 1
