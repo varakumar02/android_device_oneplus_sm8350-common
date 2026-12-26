@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..5c68dcf62219f8ba9f90cf03180b692fa4d1a8ee 100644
+index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..eb070ce06ea658cf6d9b7e545a80f8b6795fa7cc 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -45,6 +45,7 @@
@@ -10,7 +10,7 @@ index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..5c68dcf62219f8ba9f90cf03180b692f
                  <action android:name="com.android.axion.axionparts.action.RAM_PLUS" />
                  <action android:name="com.android.axion.axionparts.ACTION_APP_OPTIMIZATION" />
                  <action android:name="com.android.axion.axionparts.action.DEVICE_EXTRAS" />
-@@ -64,6 +65,25 @@
+@@ -64,6 +65,26 @@
              </intent-filter>
          </provider>
          
@@ -18,6 +18,7 @@ index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..5c68dcf62219f8ba9f90cf03180b692f
 +            android:name=".KernelNoticeReceiver"
 +            android:exported="false">
 +            <intent-filter>
++                <action android:name="com.android.axion.axionparts.action.KERNEL_HEAT" />
 +                <action android:name="com.android.axion.axionparts.action.KERNEL_TURNED_OFF" />
 +            </intent-filter>
 +        </receiver>
@@ -143,10 +144,10 @@ index 0000000000000000000000000000000000000000..f562b68b50be6457d04a33cbc9383105
 +        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
 +</vector>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..dcdff25b88bbfcd9d9953ab8220837e5766afd0e 100644
+index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..4b39ada43eb9b3e41b24b58664c24362dbfc557e 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,50 @@
+@@ -399,7 +399,57 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
@@ -170,7 +171,14 @@ index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..dcdff25b88bbfcd9d9953ab8220837e5
 +    <string name="kernel_governor_conservative">Speeds up slowly, step by step</string>
 +    <string name="kernel_governor_ondemand">Jumps to the highest speed when busy</string>
 +    <string name="kernel_governor_load">Follows how busy the cores are</string>
++    <string name="kernel_heat_protection">Heat protection</string>
++    <string name="kernel_heat_protection_summary">Stops keeping the CPU and GPU fast while the phone is hot</string>
++    <string name="kernel_heat_protection_performance">Uses Balanced while the phone is hot, then goes back to Performance</string>
++    <string name="kernel_hot_summary">The phone is hot. Higher speeds are paused until it cools down.</string>
 +    <string name="kernel_battery_saver_summary">Battery Saver is on. This profile is paused or limited until you turn it off.</string>
++    <string name="kernel_hot_title">Your phone is hot</string>
++    <string name="kernel_hot_performance">Performance is paused. Balanced is used until the phone cools down.</string>
++    <string name="kernel_hot_custom">The higher speeds of your Custom profile are paused until the phone cools down.</string>
 +    <string name="kernel_off_title">Kernel settings are turned off</string>
 +    <string name="kernel_off_summary">The phone failed to start twice, so it now uses the normal setup of this device. Your settings are kept.</string>
 +    <string name="kernel_off_undo">Turn on again</string>
@@ -198,7 +206,7 @@ index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..dcdff25b88bbfcd9d9953ab8220837e5
      <string name="ram_plus">RAM Plus</string>
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
-@@ -456,6 +499,7 @@
+@@ -456,6 +506,7 @@
      <string name="mhz_format">%1$d MHz</string>
      
      <!-- Quick Settings Tile -->
@@ -256,10 +264,10 @@ index 804859c2d061c276df6e4c1f655f940eb739f8d0..c17bd721de53e76384eaf3ec9e1498e5
  
 diff --git a/src/com/android/axion/axionparts/KernelNoticeReceiver.kt b/src/com/android/axion/axionparts/KernelNoticeReceiver.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fac337384647e6bfaca5008bd4ecdd7369cdc617
+index 0000000000000000000000000000000000000000..1b42cb958d151ffbcc0749c53cee8530737fb0e7
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/KernelNoticeReceiver.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,87 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -288,10 +296,23 @@ index 0000000000000000000000000000000000000000..fac337384647e6bfaca5008bd4ecdd73
 +import com.android.axion.axionparts.ui.screens.kernel.profileIcon
 +import com.android.internal.kernel.AxKernelManager
 +
-+/** Shows what the Kernel Manager service has to tell. */
++/** Shows what the Kernel Manager service has to tell: a pause for the heat, or settings turned off. */
 +class KernelNoticeReceiver : BroadcastReceiver() {
 +    override fun onReceive(context: Context, intent: Intent) {
 +        when (intent.action) {
++            AxKernelManager.ACTION_HEAT ->
++                if (intent.getBooleanExtra(AxKernelManager.EXTRA_HOT, false)) {
++                    val profile = intent.getStringExtra(AxKernelManager.EXTRA_PROFILE)
++                    show(
++                        context,
++                        ID_HEAT,
++                        R.string.kernel_hot_title,
++                        if (profile == AxKernelManager.PROFILE_CUSTOM) R.string.kernel_hot_custom
++                        else R.string.kernel_hot_performance,
++                    )
++                } else {
++                    context.getSystemService(NotificationManager::class.java)?.cancel(ID_HEAT)
++                }
 +            AxKernelManager.ACTION_TURNED_OFF ->
 +                show(context, ID_OFF, R.string.kernel_off_title, R.string.kernel_off_summary)
 +        }
@@ -330,6 +351,7 @@ index 0000000000000000000000000000000000000000..fac337384647e6bfaca5008bd4ecdd73
 +
 +    private companion object {
 +        const val CHANNEL = "kernel_manager"
++        const val ID_HEAT = 4701
 +        const val ID_OFF = 4702
 +    }
 +}
@@ -455,10 +477,10 @@ index 5981258a3950fca9ae601d31d891cadad658e48c..5a15c9a382912286e5e6b5960411fc82
  
  private fun Int.coerceFrequencyValue(
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..19476127c8fab56c62549863c54452556f220dc9 100644
+index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..1d72f84983aa6869625515890a5495b7e07f50b1 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-@@ -16,480 +16,299 @@
+@@ -16,480 +16,306 @@
  
  package com.android.axion.axionparts.ui.screens
  
@@ -503,6 +525,7 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..19476127c8fab56c62549863c5445255
 -import com.android.axion.compose.preferences.LocalPreferencePosition
 +import com.android.axion.axionparts.ui.screens.kernel.AppProfiles
 +import com.android.axion.axionparts.ui.screens.kernel.CustomProfile
++import com.android.axion.axionparts.ui.screens.kernel.HeatProtection
 +import com.android.axion.axionparts.ui.screens.kernel.KernelManagerState
 +import com.android.axion.axionparts.ui.screens.kernel.PROFILES
 +import com.android.axion.axionparts.ui.screens.kernel.namedOptions
@@ -776,6 +799,12 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..19476127c8fab56c62549863c5445255
 +            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
 +        )
 +        Spacer(Modifier.height(4.dp))
++        if (
++            chosen == AxKernelManager.PROFILE_PERFORMANCE ||
++                chosen == AxKernelManager.PROFILE_CUSTOM
++        ) {
++            HeatProtection(state)
++        }
 +        if (chosen == AxKernelManager.PROFILE_CUSTOM) CustomProfile(state)
      }
  
@@ -1252,10 +1281,10 @@ index 0000000000000000000000000000000000000000..b9d5f2e51a16802eb1c2a124a7df9a71
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelCustom.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelCustom.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1f60ec5c672a43808e68622e41d5dfd3be327d1
+index 0000000000000000000000000000000000000000..bb7b1d099d0ed66485f7d064b578b00babd135ce
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelCustom.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,224 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1299,6 +1328,30 @@ index 0000000000000000000000000000000000000000..f1f60ec5c672a43808e68622e41d5dfd
 +private const val USERSPACE = "userspace"
 +/** Stays at the lowest speed whatever the load is, so the phone can hardly be used. */
 +private const val POWERSAVE = "powersave"
++
++/** For the profiles that raise speeds: whether they stop doing so while the phone is hot. */
++@Composable
++internal fun HeatProtection(state: KernelManagerState) {
++    PreferenceGroup {
++        item {
++            SwitchPreference(
++                title = stringResource(R.string.kernel_heat_protection),
++                summary = stringResource(
++                        if (state.profile == AxKernelManager.PROFILE_PERFORMANCE) {
++                            R.string.kernel_heat_protection_performance
++                        } else {
++                            R.string.kernel_heat_protection_summary
++                        }
++                    ),
++                checked = state.heatProtection,
++                onCheckedChange = {
++                    state.save(AxKernelManager.SETTING_HEAT_PROTECTION, if (it) null else "0")
++                },
++            )
++        }
++    }
++    Spacer(Modifier.height(16.dp))
++}
 +
 +/** The custom profile: how the CPU picks its speed, and the range it may use. */
 +@Composable
@@ -1458,10 +1511,10 @@ index 0000000000000000000000000000000000000000..f1f60ec5c672a43808e68622e41d5dfd
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e074f51a61fd8006136a644f5e447e1e28356a73
+index 0000000000000000000000000000000000000000..1e2df446c257a071948330c8be92ff10678b4aa7
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,291 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1580,10 +1633,15 @@ index 0000000000000000000000000000000000000000..e074f51a61fd8006136a644f5e447e1e
 +            }
 +        }
 +
++    /** Raised speeds are paused while the phone is hot, unless this is off. */
++    val heatProtection: Boolean
++        get() = saved[AxKernelManager.SETTING_HEAT_PROTECTION] != "0"
++
 +    /** Why the profile is not fully used right now, or null. */
 +    val pausedSummary: Int?
 +        get() =
 +            when (saved[AxKernelManager.SETTING_PAUSED]) {
++                AxKernelManager.PAUSED_HEAT -> R.string.kernel_hot_summary
 +                AxKernelManager.PAUSED_BATTERY_SAVER -> R.string.kernel_battery_saver_summary
 +                else -> null
 +            }
@@ -1709,6 +1767,7 @@ index 0000000000000000000000000000000000000000..e074f51a61fd8006136a644f5e447e1e
 +                AxKernelManager.SETTING_CPU_LIMITS,
 +                AxKernelManager.SETTING_GPU_LIMITS,
 +                AxKernelManager.SETTING_APP_PROFILES,
++                AxKernelManager.SETTING_HEAT_PROTECTION,
 +                AxKernelManager.SETTING_OFF,
 +            )
 +        val WRITTEN_BY_SERVICE =

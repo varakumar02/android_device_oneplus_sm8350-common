@@ -349,10 +349,10 @@ index 5be81e92c8e58e075f69b109e62d30567ece14e6..aafe8af440ae5d111feca3052e041db9
                  + ", labels=" + Arrays.toString(mValueLabels)
                  + '}';
 diff --git a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
-index a61c3b9515089a0d81be367f7175b1d197a29dac..8d61e7a2ef909aa738d317bcc232bbbe7ed4cee3 100644
+index a61c3b9515089a0d81be367f7175b1d197a29dac..f8ac851802f1df0eb4ab0d388ecb9f8a81b2e355 100644
 --- a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
 +++ b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
-@@ -24,6 +24,44 @@ import java.util.Objects;
+@@ -24,6 +24,53 @@ import java.util.Objects;
  /** @hide */
  public final class AxKernelManager {
  
@@ -372,8 +372,11 @@ index a61c3b9515089a0d81be367f7175b1d197a29dac..8d61e7a2ef909aa738d317bcc232bbbe
 +    /** Written by the service: the app profiles of the device config, in the same format. */
 +    public static final String SETTING_DEVICE_APP_PROFILES = "ax_km_device_app_profiles";
 +
++    /** 0: raised speeds stay while the device is hot. Otherwise, also when not set: they are paused. */
++    public static final String SETTING_HEAT_PROTECTION = "ax_km_heat_protection";
 +    /** Written by the service: why the chosen profile is not fully used right now, or not set. */
 +    public static final String SETTING_PAUSED = "ax_km_paused";
++    public static final String PAUSED_HEAT = "heat";
 +    public static final String PAUSED_BATTERY_SAVER = "battery_saver";
 +
 +    /**
@@ -385,6 +388,12 @@ index a61c3b9515089a0d81be367f7175b1d197a29dac..8d61e7a2ef909aa738d317bcc232bbbe
 +    /** Sent to Axion Parts after a start for which the service set {@link #SETTING_OFF}. */
 +    public static final String ACTION_TURNED_OFF =
 +            "com.android.axion.axionparts.action.KERNEL_TURNED_OFF";
++    /** Sent to Axion Parts when raised speeds are paused or allowed again. */
++    public static final String ACTION_HEAT = "com.android.axion.axionparts.action.KERNEL_HEAT";
++    public static final String EXTRA_HOT = "hot";
++    /** The profile that is held back. */
++    public static final String EXTRA_PROFILE = "profile";
++
 +    /** The device as it starts, nothing is changed. */
 +    public static final String PROFILE_DEFAULT = "default";
 +    /** Lower top speed for the fast clusters and the GPU. */
@@ -1077,7 +1086,7 @@ index 0000000000000000000000000000000000000000..731515fd0ce57924d563ace683feee17
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5f00e671b 100644
+index 69c8a811f5317a30681101e634b2a2593f97fcd5..d7a5dcd489b701e1c18b9c28f5b84c8e2df273e3 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 @@ -14,21 +14,26 @@
@@ -1116,7 +1125,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
  
  public final class AxKernelManagerService {
      private static final String TAG = "AxKernelManager";
-@@ -56,17 +62,33 @@ public final class AxKernelManagerService {
+@@ -56,17 +62,39 @@ public final class AxKernelManagerService {
      private static final int INDEX_SMALL_CLUSTER = 0;
      private static final int INDEX_BIG_CLUSTER = 1;
      private static final String EMPTY_STRING = "";
@@ -1127,6 +1136,8 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +    private static final String PROP_FIRST_VALUE = "sys.ax_km.first.";
 +    private static final String PROP_BOOT_DONE = "sys.ax_km.boot_done";
 +    private static final long BOOT_SCRIPTS_MS = 10_000;
++    // Stay cool for this long first, so the speeds do not go up and down all the time
++    private static final long COOLED_MS = 60_000;
 +    private static final String PARTS_PACKAGE = "com.android.axion.axionparts";
  
      private static volatile AxKernelManagerService sInstance;
@@ -1144,6 +1155,10 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 -    private final SettingsObserver mSettingsObserver;
 +    private final Context mContext;
 +    private final AxKernelAppProfiles mAppProfiles;
++    private final Runnable mCooled = () -> setHot(false);
++    private volatile boolean mHot;
++    // The profile that is held back by the heat, or null
++    private String mHeldProfile;
 +    private volatile boolean mBatterySaver;
 +    // Broadcasts to an app are not possible before that
 +    private boolean mBootCompleted;
@@ -1153,7 +1168,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
  
      public static synchronized AxKernelManagerService getInstance(Context context) {
          if (sInstance == null) {
-@@ -80,20 +102,154 @@ public final class AxKernelManagerService {
+@@ -80,20 +108,183 @@ public final class AxKernelManagerService {
      }
  
      public AxKernelManagerService(Context context) {
@@ -1197,6 +1212,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +        mAppProfiles.start();
 +        PowerManager power = mContext.getSystemService(PowerManager.class);
 +        if (power != null) {
++            power.addThermalStatusListener(command -> mHandler.post(command), this::onThermalStatus);
 +            mContext.registerReceiver(new BroadcastReceiver() {
 +                @Override
 +                public void onReceive(Context context, Intent intent) {
@@ -1247,10 +1263,32 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +        applyAll();
 +    }
 +
++    private void onThermalStatus(int status) {
++        mHandler.removeCallbacks(mCooled);
++        if (status >= PowerManager.THERMAL_STATUS_MODERATE) {
++            setHot(true);
++        } else if (mHot) {
++            mHandler.postDelayed(mCooled, COOLED_MS);
++        }
++    }
++
++    private void setHot(boolean hot) {
++        if (mHot == hot) return;
++        mHot = hot;
++        applyAll();
++    }
++
 +    /** Tells the settings page why the profile is not fully used, null when it is. */
 +    private void publishPaused(String reason) {
 +        Settings.Secure.putStringForUser(mResolver, AxKernelManager.SETTING_PAUSED, reason,
 +                UserHandle.USER_CURRENT);
++    }
++
++    /** Tells the user which profile is held back by the heat, null for none. */
++    private void publishHeat(String profile) {
++        tellParts(new Intent(AxKernelManager.ACTION_HEAT)
++                .putExtra(AxKernelManager.EXTRA_HOT, profile != null)
++                .putExtra(AxKernelManager.EXTRA_PROFILE, profile));
 +    }
 +
 +    private void tellParts(Intent intent) {
@@ -1296,6 +1334,12 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +        }
 +        mBootCompleted = true;
 +        if (mTellTurnedOff) tellParts(new Intent(AxKernelManager.ACTION_TURNED_OFF));
++        String held;
++        synchronized (mLock) {
++            held = mHeldProfile;
++        }
++        // It may have been hot before the user could be told
++        if (held != null) publishHeat(held);
 +        applyAll();
 +    }
 +
@@ -1311,7 +1355,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
          }
      }
  
-@@ -114,7 +270,8 @@ public final class AxKernelManagerService {
+@@ -114,7 +305,8 @@ public final class AxKernelManagerService {
              synchronized (mLock) {
                  KernelControlNode control = mControls.get(id);
                  if (control == null) return false;
@@ -1321,7 +1365,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
                  return true;
              }
          } finally {
-@@ -131,63 +288,174 @@ public final class AxKernelManagerService {
+@@ -131,63 +323,194 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -1345,10 +1389,8 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +            Settings.Secure.putIntForUser(mResolver, companion.id, companion.coerce(value),
 +                    UserHandle.USER_CURRENT);
 +        }
-     }
- 
--    private KernelControlNode findControlByUri(Uri uri) {
--        if (uri == null) return null;
++    }
++
 +    private static int companionType(int type) {
 +        switch (type) {
 +            case AxKernelControl.TYPE_CPU_MAX_FREQ: return AxKernelControl.TYPE_CPU_MIN_FREQ;
@@ -1356,8 +1398,10 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +            case AxKernelControl.TYPE_GPU_MAX_FREQ: return AxKernelControl.TYPE_GPU_MIN_FREQ;
 +            default: return AxKernelControl.TYPE_GPU_MAX_FREQ;
 +        }
-+    }
-+
+     }
+ 
+-    private KernelControlNode findControlByUri(Uri uri) {
+-        if (uri == null) return null;
 +    private void applyAll() {
          synchronized (mLock) {
 -            return mUriToControl.get(uri);
@@ -1421,13 +1465,22 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +        String saver = mBatterySaver ? mProfiles.batterySaver : null;
 +        String profile = AxKernelProfiles.withBatterySaver(chosen, saver);
 +        boolean paused = !profile.equals(chosen);
++        String held = null;
 +        boolean custom = AxKernelManager.PROFILE_CUSTOM.equals(profile);
-+        // Only what raises the speed is dropped: the limits of a custom profile save power
-+        boolean raise = saver == null;
++        // Only what raises the speed is dropped: the limits of a custom profile keep it cooler
++        boolean cool = !mHot || Settings.Secure.getIntForUser(mResolver,
++                AxKernelManager.SETTING_HEAT_PROTECTION, 1, UserHandle.USER_CURRENT) == 0;
++        if (!cool && AxKernelManager.PROFILE_PERFORMANCE.equals(profile)) {
++            held = profile;
++            profile = AxKernelManager.PROFILE_DEFAULT;
++        }
++        boolean raise = cool && saver == null;
 +        for (KernelControlNode control : mControls.values()) {
 +            if (isMinFreq(control.type)) {
-+                paused |= applyLimitsLocked(control, findCompanionNodeLocked(control,
-+                        companionType(control.type)), profile, raise);
++                if (applyLimitsLocked(control, findCompanionNodeLocked(control,
++                        companionType(control.type)), profile, raise)) {
++                    held = profile;
+                 }
 +            } else if (control.isBootOnly()) {
 +                keepForBoot(control, off);
 +            } else if (control.isNamed()) {
@@ -1436,10 +1489,12 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 +                        && value != control.defaultValue) {
 +                    String governor = control.toFileValue(value);
 +                    if (!custom || !AxKernelProfiles.isGovernorAllowed(governor, raise)) {
-+                        paused |= custom && AxKernelProfiles.isGovernorAllowed(governor, true);
++                        if (custom && AxKernelProfiles.isGovernorAllowed(governor, true)) {
++                            held = profile;
++                        }
 +                        value = control.defaultValue;
 +                    }
-                 }
++                }
 +                // Leave a node alone that nobody changed: boot scripts may still set it
 +                boolean touched = control.writtenValue != null || control.configDefault
 +                        || value != control.defaultValue;
@@ -1449,10 +1504,19 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
 -        tryWrite(control, resolvedValue);
 -        Settings.Secure.putIntForUser(mResolver, control.id, resolvedValue, UserHandle.USER_CURRENT);
 -        notifyPowerManager(control, resolvedValue, resolvedValue != control.defaultValue);
-+        String reason = paused ? AxKernelManager.PAUSED_BATTERY_SAVER : null;
++        paused |= held != null;
++        String reason = !paused ? null : saver != null
++                ? AxKernelManager.PAUSED_BATTERY_SAVER : AxKernelManager.PAUSED_HEAT;
 +        if (!Objects.equals(reason, mPaused)) {
 +            mPaused = reason;
 +            mHandler.post(() -> publishPaused(reason));
++        }
++        // No heat notification for what Battery Saver does anyway
++        if (saver != null) held = null;
++        if (!Objects.equals(held, mHeldProfile)) {
++            mHeldProfile = held;
++            String profileHeld = held;
++            mHandler.post(() -> publishHeat(profileHeld));
 +        }
 +    }
 +
@@ -1540,7 +1604,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
                      && TextUtils.equals(other.group, control.group)) {
                  return other;
              }
-@@ -209,40 +477,18 @@ public final class AxKernelManagerService {
+@@ -209,40 +532,18 @@ public final class AxKernelManagerService {
      private void refreshControlsLocked() {
          ArrayList<KernelControlNode> controls = new ArrayList<>();
          AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
@@ -1584,7 +1648,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
      private void notifyPowerManager(KernelControlNode control, int value, boolean isOverride) {
          if (control == null || TextUtils.isEmpty(control.path)) return;
          PowerManagerInternal pmi = LocalServices.getService(PowerManagerInternal.class);
-@@ -282,12 +528,6 @@ public final class AxKernelManagerService {
+@@ -282,12 +583,6 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -1597,7 +1661,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..74bb826d92d147707a509b75326325d5
      private ArrayList<KernelControlNode> getControlsList() {
          long token = Binder.clearCallingIdentity();
          try {
-@@ -374,16 +614,11 @@ public final class AxKernelManagerService {
+@@ -374,16 +669,11 @@ public final class AxKernelManagerService {
  
          @Override
          public void onChange(boolean selfChange, Uri uri) {
