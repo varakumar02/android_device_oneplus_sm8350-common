@@ -1,0 +1,1888 @@
+diff --git a/ax_compose/src/com/android/axion/compose/preferences/DropdownPreference.kt b/ax_compose/src/com/android/axion/compose/preferences/DropdownPreference.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d43f99ff49d462528be2b29a13a1cf71c9bba304
+--- /dev/null
++++ b/ax_compose/src/com/android/axion/compose/preferences/DropdownPreference.kt
+@@ -0,0 +1,138 @@
++/*
++ * Copyright (C) 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.axion.compose.preferences
++
++import android.graphics.drawable.Drawable
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.filled.ArrowDropDown
++import androidx.compose.material.icons.filled.Check
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.selected
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++
++/**
++ * [ListPreference] with the same parameters, but the options open in a menu as wide as the row
++ * instead of a dialog. With less than two options there is nothing to pick, so no menu.
++ * [optionSummaries] explains options in the menu, by their value.
++ */
++@Composable
++fun DropdownPreference(
++    title: String,
++    summary: String? = null,
++    options: List<Pair<String, String>>,
++    value: String,
++    onValueChange: (String) -> Unit,
++    modifier: Modifier = Modifier,
++    icon: ImageVector? = null,
++    customIcon: @Composable (() -> Unit)? = null,
++    iconDrawable: Drawable? = null,
++    enabled: Boolean = true,
++    position: PreferencePosition = LocalPreferencePosition.current,
++    optionSummaries: Map<String, String> = emptyMap(),
++) {
++    var expanded by remember { mutableStateOf(false) }
++    var rowWidth by remember { mutableIntStateOf(0) }
++    val canPick = enabled && options.size > 1
++
++    Box(modifier = Modifier.onSizeChanged { rowWidth = it.width }) {
++        BasePreference(
++            title = title,
++            summary = options.firstOrNull { it.first == value }?.second ?: summary,
++            icon = icon,
++            customIcon = customIcon,
++            iconDrawable = iconDrawable,
++            enabled = enabled,
++            position = position,
++            modifier =
++                modifier.clickable(enabled = canPick, role = Role.DropdownList) { expanded = true },
++            widget =
++                if (canPick) {
++                    {
++                        Icon(
++                            imageVector = Icons.Filled.ArrowDropDown,
++                            contentDescription = null,
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                        )
++                    }
++                } else {
++                    null
++                },
++        )
++        DropdownMenu(
++            expanded = expanded && canPick,
++            onDismissRequest = { expanded = false },
++            modifier = Modifier.width(with(LocalDensity.current) { rowWidth.toDp() }),
++            shape = RoundedCornerShape(PreferenceTokens.CornerRadiusOuter),
++            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++        ) {
++            options.forEach { (key, label) ->
++                val isSelected = key == value
++                val color =
++                    if (isSelected) MaterialTheme.colorScheme.primary
++                    else MaterialTheme.colorScheme.onSurface
++                DropdownMenuItem(
++                    text = {
++                        Column(Modifier.padding(vertical = 8.dp)) {
++                            Text(label, style = MaterialTheme.typography.titleMedium, color = color)
++                            optionSummaries[key]?.let {
++                                Text(
++                                    text = it,
++                                    style = MaterialTheme.typography.bodyMedium,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                )
++                            }
++                        }
++                    },
++                    onClick = {
++                        expanded = false
++                        onValueChange(key)
++                    },
++                    modifier = Modifier.heightIn(min = 56.dp).semantics { selected = isSelected },
++                    trailingIcon =
++                        if (isSelected) {
++                            { Icon(Icons.Filled.Check, contentDescription = null, tint = color) }
++                        } else {
++                            null
++                        },
++                )
++            }
++        }
++    }
++}
+diff --git a/ax_compose/src/com/android/axion/compose/preferences/RangeSliderPreference.kt b/ax_compose/src/com/android/axion/compose/preferences/RangeSliderPreference.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5eb12c6fc69c9bc8d2d1c4fe6b6a27d062d7a2a
+--- /dev/null
++++ b/ax_compose/src/com/android/axion/compose/preferences/RangeSliderPreference.kt
+@@ -0,0 +1,97 @@
++/*
++ * Copyright (C) 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.axion.compose.preferences
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.RangeSlider
++import androidx.compose.material3.SliderDefaults
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.unit.dp
++
++/** [SliderPreference] with a handle for each end of a range. */
++@Composable
++fun RangeSliderPreference(
++    title: String,
++    value: ClosedFloatingPointRange<Float>,
++    onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
++    onValueChangeFinished: () -> Unit,
++    valueRange: ClosedFloatingPointRange<Float>,
++    displayValue: String,
++    modifier: Modifier = Modifier,
++    position: PreferencePosition = LocalPreferencePosition.current,
++) {
++    Column(
++        modifier =
++            modifier
++                .fillMaxWidth()
++                .clip(preferenceShape(position))
++                .background(MaterialTheme.colorScheme.surfaceBright)
++    ) {
++        Row(
++            modifier =
++                Modifier.fillMaxWidth()
++                    .heightIn(min = PreferenceTokens.MinHeight)
++                    .padding(
++                        start = PreferenceTokens.PaddingHorizontal,
++                        end = PreferenceTokens.PaddingHorizontal,
++                        top = PreferenceTokens.PaddingVertical,
++                        bottom = 4.dp,
++                    ),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            Text(
++                text = title,
++                style = MaterialTheme.typography.titleMedium,
++                color = MaterialTheme.colorScheme.onSurface,
++                modifier = Modifier.weight(1f),
++            )
++            Text(
++                text = displayValue,
++                style = MaterialTheme.typography.labelLarge,
++                color = MaterialTheme.colorScheme.primary,
++            )
++        }
++        RangeSlider(
++            value = value,
++            onValueChange = onValueChange,
++            onValueChangeFinished = onValueChangeFinished,
++            valueRange = valueRange,
++            modifier =
++                Modifier.fillMaxWidth()
++                    .padding(horizontal = PreferenceTokens.SliderHorizontalPadding),
++            colors =
++                SliderDefaults.colors(
++                    thumbColor = MaterialTheme.colorScheme.primary,
++                    activeTrackColor = MaterialTheme.colorScheme.primary,
++                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
++                ),
++        )
++        Spacer(Modifier.height(PreferenceTokens.SliderBottomSpacing))
++    }
++}
+diff --git a/ax_km_common/src/com/android/internal/kernel/AxKernelControl.java b/ax_km_common/src/com/android/internal/kernel/AxKernelControl.java
+index 5be81e92c8e58e075f69b109e62d30567ece14e6..aafe8af440ae5d111feca3052e041db98b3fc92a 100644
+--- a/ax_km_common/src/com/android/internal/kernel/AxKernelControl.java
++++ b/ax_km_common/src/com/android/internal/kernel/AxKernelControl.java
+@@ -31,6 +31,14 @@ public final class AxKernelControl implements Parcelable {
+     public static final int TYPE_GPU_MIN_FREQ = 3;
+     public static final int TYPE_GPU_MAX_FREQ = 4;
+     public static final int TYPE_CPU_GOVERNOR = 5;
++    /** I/O scheduler of the internal storage. */
++    public static final int TYPE_IO_SCHEDULER = 6;
++    public static final int TYPE_TCP_CONGESTION = 7;
++    /** A saved value of these two goes in at the next boot. */
++    public static final int TYPE_ZRAM_ALGORITHM = 9;
++    /** In MB. */
++    public static final int TYPE_ZRAM_SIZE = 10;
++    public static final int TYPE_SWAPPINESS = 11;
+ 
+     @IntDef(prefix = {"TYPE_"}, value = {
+             TYPE_CPU_MIN_FREQ,
+@@ -38,6 +46,11 @@ public final class AxKernelControl implements Parcelable {
+             TYPE_GPU_MIN_FREQ,
+             TYPE_GPU_MAX_FREQ,
+             TYPE_CPU_GOVERNOR,
++            TYPE_IO_SCHEDULER,
++            TYPE_TCP_CONGESTION,
++            TYPE_ZRAM_ALGORITHM,
++            TYPE_ZRAM_SIZE,
++            TYPE_SWAPPINESS,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     public @interface ControlType {}
+@@ -50,6 +63,8 @@ public final class AxKernelControl implements Parcelable {
+     private final int mDefaultValue;
+     private final int[] mAvailableValues;
+     private final String[] mValueLabels;
++    private final String mCurrentText;
++    private final String mDefaultText;
+ 
+     public AxKernelControl(@NonNull String id, @NonNull String group, @ControlType int type,
+             int currentValue, int defaultValue, @Nullable int[] availableValues) {
+@@ -66,6 +81,8 @@ public final class AxKernelControl implements Parcelable {
+         mDefaultValue = defaultValue;
+         mAvailableValues = availableValues != null ? availableValues.clone() : new int[0];
+         mValueLabels = valueLabels != null ? valueLabels.clone() : new String[0];
++        mCurrentText = labelOf(currentValue);
++        mDefaultText = labelOf(defaultValue);
+     }
+ 
+     private AxKernelControl(@NonNull Parcel in) {
+@@ -78,6 +95,15 @@ public final class AxKernelControl implements Parcelable {
+         mAvailableValues = values != null ? values : new int[0];
+         String[] labels = in.createString8Array();
+         mValueLabels = labels != null ? labels : new String[0];
++        mCurrentText = Objects.requireNonNull(in.readString8());
++        mDefaultText = Objects.requireNonNull(in.readString8());
++    }
++
++    private String labelOf(int value) {
++        for (int i = 0; i < mAvailableValues.length && i < mValueLabels.length; i++) {
++            if (mAvailableValues[i] == value) return mValueLabels[i];
++        }
++        return Integer.toString(value);
+     }
+ 
+     @NonNull
+@@ -103,6 +129,17 @@ public final class AxKernelControl implements Parcelable {
+         return mDefaultValue;
+     }
+ 
++    /** The current value by name. */
++    @NonNull
++    public String getCurrentText() {
++        return mCurrentText;
++    }
++
++    @NonNull
++    public String getDefaultText() {
++        return mDefaultText;
++    }
++
+     @NonNull
+     public int[] getAvailableValues() {
+         return mAvailableValues.clone();
+@@ -127,6 +164,8 @@ public final class AxKernelControl implements Parcelable {
+         dest.writeInt(mDefaultValue);
+         dest.writeIntArray(mAvailableValues);
+         dest.writeString8Array(mValueLabels);
++        dest.writeString8(mCurrentText);
++        dest.writeString8(mDefaultText);
+     }
+ 
+     @Override
+@@ -134,8 +173,8 @@ public final class AxKernelControl implements Parcelable {
+         return "AxKernelControl{id=" + mId
+                 + ", group=" + mGroup
+                 + ", type=" + mType
+-                + ", current=" + mCurrentValue
+-                + ", default=" + mDefaultValue
++                + ", current=" + mCurrentText
++                + ", default=" + mDefaultText
+                 + ", values=" + Arrays.toString(mAvailableValues)
+                 + ", labels=" + Arrays.toString(mValueLabels)
+                 + '}';
+diff --git a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
+index a61c3b9515089a0d81be367f7175b1d197a29dac..358c2f1d81a997e21eec3bc9ac854ec3f4812ceb 100644
+--- a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
++++ b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
+@@ -24,6 +24,33 @@ import java.util.Objects;
+ /** @hide */
+ public final class AxKernelManager {
+ 
++    /**
++     * Secure settings read by the service, which applies every change. A control is saved under its
++     * own id: a frequency as a number, the others by name. No saved value means the default.
++     */
++    public static final String SETTING_PROFILE = "ax_km_profile";
++    /** 1: the saved CPU frequency limits are used. Otherwise, also when not set: the defaults. */
++    public static final String SETTING_CPU_LIMITS = "ax_km_cpu_limits";
++    /** 1: the saved GPU frequency limits are used. Otherwise, also when not set: the defaults. */
++    public static final String SETTING_GPU_LIMITS = "ax_km_gpu_limits";
++    /** "package=profile", separated by ';'. Not set: the ones of the device. Empty: none. */
++    public static final String SETTING_APP_PROFILES = "ax_km_app_profiles";
++    /** Written by the service: the app profiles of the device config, in the same format. */
++    public static final String SETTING_DEVICE_APP_PROFILES = "ax_km_device_app_profiles";
++
++    /** Written by the service: why the chosen profile is not fully used right now, or not set. */
++    public static final String SETTING_PAUSED = "ax_km_paused";
++    public static final String PAUSED_BATTERY_SAVER = "battery_saver";
++
++    /** The device as it starts, nothing is changed. */
++    public static final String PROFILE_DEFAULT = "default";
++    /** Lower top speed for the fast clusters and the GPU. */
++    public static final String PROFILE_POWER_SAVER = "power_saver";
++    /** Higher minimum speed while the screen is on. */
++    public static final String PROFILE_PERFORMANCE = "performance";
++    /** The saved governors and limits. */
++    public static final String PROFILE_CUSTOM = "custom";
++
+     public AxKernelManager() {}
+ 
+     @NonNull
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelAppProfiles.java b/ax_km_server/src/com/android/server/kernel/AxKernelAppProfiles.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4cb09188c8e9b90aacc27ef4a926ce27d50e0dd3
+--- /dev/null
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelAppProfiles.java
+@@ -0,0 +1,147 @@
++/*
++ * Copyright (C) 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
++ * except in compliance with the License. You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software distributed under the
++ * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ */
++
++package com.android.server.kernel;
++
++import android.app.ActivityTaskManager;
++import android.app.TaskStackListener;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.Handler;
++import android.os.RemoteException;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.ArrayMap;
++import android.util.Slog;
++
++import com.android.internal.kernel.AxKernelManager;
++
++import java.util.Map;
++import java.util.Objects;
++
++/** Follows the app in front and tells which profile was chosen for it. */
++final class AxKernelAppProfiles {
++    private static final String TAG = "AxKernelManager";
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final Runnable mOnChange;
++    private final Runnable mCheck = this::check;
++    private final TaskStackListener mListener = new TaskStackListener() {
++        @Override
++        public void onTaskStackChanged() {
++            later();
++        }
++
++        @Override
++        public void onTaskFocusChanged(int taskId, boolean focused) {
++            later();
++        }
++
++        private void later() {
++            mHandler.removeCallbacks(mCheck);
++            mHandler.post(mCheck);
++        }
++    };
++
++    private volatile Map<String, String> mProfiles = new ArrayMap<>();
++    private volatile String mDeviceProfiles = "";
++    private volatile String mCurrent;
++    private boolean mListening;
++    private volatile boolean mScreenOn = true;
++
++    AxKernelAppProfiles(Context context, Handler handler, Runnable onChange) {
++        mContext = context;
++        mHandler = handler;
++        mOnChange = onChange;
++    }
++
++    void start() {
++        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
++        filter.addAction(Intent.ACTION_SCREEN_OFF);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                mScreenOn = Intent.ACTION_SCREEN_ON.equals(intent.getAction());
++                mCurrent = profileInFront();
++                mOnChange.run();
++            }
++        }, filter, null, mHandler);
++        mHandler.post(this::reload);
++    }
++
++    /** What is used until the user changes the list. To be called before {@link #start}. */
++    void setDeviceProfiles(String profiles) {
++        mDeviceProfiles = profiles;
++    }
++
++    boolean isScreenOn() {
++        return mScreenOn;
++    }
++
++    /** The profile of the app in front, or null. */
++    String current() {
++        return mCurrent;
++    }
++
++    /** Reads the list again. Listens to the tasks only while there is something in it. */
++    void reload() {
++        String saved = Settings.Secure.getStringForUser(mContext.getContentResolver(),
++                AxKernelManager.SETTING_APP_PROFILES, UserHandle.USER_CURRENT);
++        Map<String, String> profiles = new ArrayMap<>();
++        for (String entry : (saved != null ? saved : mDeviceProfiles).split(";")) {
++            int split = entry.indexOf('=');
++            if (split > 0) profiles.put(entry.substring(0, split), entry.substring(split + 1));
++        }
++        mProfiles = profiles;
++        if (profiles.isEmpty() == mListening) {
++            try {
++                if (mListening) {
++                    ActivityTaskManager.getService().unregisterTaskStackListener(mListener);
++                } else {
++                    ActivityTaskManager.getService().registerTaskStackListener(mListener);
++                }
++                mListening = !mListening;
++            } catch (RemoteException e) {
++                Slog.w(TAG, "Cannot follow the app in front", e);
++            }
++        }
++        check();
++    }
++
++    private void check() {
++        String profile = profileInFront();
++        if (!Objects.equals(profile, mCurrent)) {
++            mCurrent = profile;
++            mOnChange.run();
++        }
++    }
++
++    private String profileInFront() {
++        if (mScreenOn && !mProfiles.isEmpty()) {
++            try {
++                ActivityTaskManager.RootTaskInfo task =
++                        ActivityTaskManager.getService().getFocusedRootTaskInfo();
++                if (task != null && task.topActivity != null) {
++                    return mProfiles.get(task.topActivity.getPackageName());
++                }
++            } catch (RemoteException e) {
++                Slog.w(TAG, "Cannot read the app in front", e);
++            }
++        }
++        return null;
++    }
++}
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
+index 6309bdaacb8e2df1b688e28a121b1f12199042c3..808a0e838d035f22850c6d8d68e4f5bff1622e2e 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
+@@ -15,7 +15,10 @@
+ package com.android.server.kernel;
+ 
+ import android.os.Environment;
++import android.os.Process;
+ import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.ArraySet;
+ import android.util.Slog;
+ import android.util.Xml;
+ 
+@@ -36,12 +39,14 @@ import java.util.Arrays;
+ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Locale;
++import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeSet;
+ 
+ final class AxKernelConfigLoader {
+     private static final String TAG = "AxKernelConfigLoader";
+     private static final String CONFIG_NAME = "ax_kernel_manager.xml";
++    private static final String THERMAL_CONFIG_NAME = "ax_perf_thermal.xml";
+     private static final String DIR_ODM_ETC = "/odm/etc";
+     private static final String DIR_SYSTEM_ETC = "/system/etc";
+     private static final String SUBDIR_ETC = "etc";
+@@ -50,6 +55,12 @@ final class AxKernelConfigLoader {
+     private static final String DIR_CPUFREQ = "/sys/devices/system/cpu/cpufreq";
+     private static final String DIR_KGSL = "/sys/class/kgsl/kgsl-3d0";
+     private static final String DIR_DEVFREQ = "/sys/class/devfreq";
++    private static final String DIR_BLOCK = "/sys/block";
++    private static final String DIR_IPV4 = "/proc/sys/net/ipv4";
++    private static final String DIR_ZRAM = "/sys/block/zram0";
++    private static final String FILE_SWAPPINESS = "/proc/sys/vm/swappiness";
++    private static final int[] ZRAM_SIZES_GB = { 1, 2, 3, 4, 6, 8, 12, 16 };
++    private static final String REGEX_DISK = "sd[a-z]+|mmcblk0|nvme[0-9]+n[0-9]+";
+ 
+     private static final String NODE_CPUFREQ = "cpufreq";
+     private static final String NODE_POLICY_PREFIX = "policy";
+@@ -88,8 +99,18 @@ final class AxKernelConfigLoader {
+ 
+     private static final String TAG_CPU = "cpu";
+     private static final String TAG_GPU = "gpu";
++    private static final String TAG_IO_SCHEDULER = "io-scheduler";
++    private static final String TAG_TCP_CONGESTION = "tcp-congestion";
++    private static final String TAG_ZRAM = "zram";
++    private static final String TAG_PROFILE = "profile";
++    private static final String TAG_BATTERY_SAVER = "battery-saver";
++    private static final String TAG_APP = "app";
++    private static final String ATTR_PACKAGES = "pkgs";
+ 
+     private static final String ATTR_ID = "id";
++    private static final String ATTR_DISKS = "disks";
++    private static final String ATTR_ENABLED = "enabled";
++    private static final String ATTR_DEFAULT = "default";
+     private static final String ATTR_GROUP = "group";
+     private static final String ATTR_MIN_NODE = "minNode";
+     private static final String ATTR_MAX_NODE = "maxNode";
+@@ -109,6 +130,9 @@ final class AxKernelConfigLoader {
+     private static final String ATTR_CPU = "cpu";
+ 
+     private static final String GROUP_GPU = "GPU";
++    private static final String GROUP_STORAGE = "Storage";
++    private static final String GROUP_NETWORK = "Network";
++    private static final String GROUP_MEMORY = "Memory";
+     private static final String GROUP_CPU_PREFIX = "CPU (";
+     private static final String GROUP_CPU_SUFFIX = ")";
+ 
+@@ -116,10 +140,14 @@ final class AxKernelConfigLoader {
+     private static final String SUFFIX_MAX_FREQ = "_max_freq";
+     private static final String SUFFIX_GOVERNOR = "_governor";
+     private static final String ID_POLICY_PREFIX = "policy";
++    static final String ID_IO_SCHEDULER = "ax_km_io_scheduler";
++    static final String ID_TCP_CONGESTION = "ax_km_tcp_congestion";
++    static final String ID_ZRAM_ALGORITHM = "ax_km_zram_algorithm";
++    static final String ID_ZRAM_SIZE = "ax_km_zram_size_mb";
++    static final String ID_SWAPPINESS = "ax_km_swappiness";
+     private static final String ID_GPU_MIN_FREQ = "axion_gpu_min_freq";
+     private static final String ID_GPU_MAX_FREQ = "axion_gpu_max_freq";
+ 
+-    private static final int DEFAULT_GOV_INDEX = 0;
+     private static final int DEFAULT_VALUE_ZERO = 0;
+     private static final long MULTIPLIER_CPU_HZ = 1000L;
+     private static final long MULTIPLIER_DIRECT = 1L;
+@@ -134,26 +162,195 @@ final class AxKernelConfigLoader {
+     private AxKernelConfigLoader() {
+     }
+ 
+-    static void load(ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++    /** The optional tags for what is otherwise found without a config. */
++    private static final class Options {
++        /** Disks of the I/O scheduler, as a regular expression. */
++        String disks = REGEX_DISK;
++        /** Tags with {@code enabled="false"}. */
++        final Set<String> hidden = new ArraySet<>();
++        /** Defaults of the device by control id, in place of what it boots with. */
++        final Map<String, String> defaults = new ArrayMap<>();
++        /** The governor all clusters start with. */
++        String governor;
++        AxKernelProfiles profiles;
++    }
++
++    static void load(ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig, AxKernelProfiles profiles) {
++        Options options = new Options();
++        options.profiles = profiles;
+         for (File file : CONFIG_FILES) {
+             if (file.isFile()) {
+-                parseConfigFile(file, controls, metricsConfig);
++                parseConfigFile(file, controls, metricsConfig, options);
+                 if (hasCpuControls(controls) || hasGpuControls(controls)) {
+                     break;
+                 }
+             }
+         }
++        addThermalApps(profiles);
+         if (!hasCpuControls(controls)) {
+             findCpuFallback(controls, metricsConfig);
+         }
+         if (!hasGpuControls(controls)) {
+             findGpuFallback(controls, metricsConfig);
+         }
++        if (!options.hidden.contains(TAG_IO_SCHEDULER)) findIoScheduler(controls, options.disks);
++        if (!options.hidden.contains(TAG_TCP_CONGESTION)) findTcpCongestion(controls);
++        if (!options.hidden.contains(TAG_ZRAM)) findZram(controls, options.defaults);
++        for (KernelControlNode control : controls) {
++            control.setConfigDefault(control.type == AxKernelControl.TYPE_CPU_GOVERNOR
++                    ? options.governor : options.defaults.get(control.id));
++        }
++        // Without a readable value there is no way back, so it is not offered
++        controls.removeIf(control -> control.isNamed() && control.defaultValue < 0);
++    }
++
++    /** The apps of ax_perf_thermal.xml, which has lists of them but no profiles. */
++    private static void addThermalApps(AxKernelProfiles profiles) {
++        for (File config : CONFIG_FILES) {
++            File file = new File(config.getParentFile(), THERMAL_CONFIG_NAME);
++            if (!file.isFile()) continue;
++            try (FileInputStream stream = new FileInputStream(file)) {
++                readThermalApps(Xml.resolvePullParser(stream), profiles);
++            } catch (IOException | XmlPullParserException e) {
++                Slog.w(TAG, "Failed to read " + file, e);
++            }
++            return;
++        }
++    }
++
++    private static void readThermalApps(XmlPullParser parser, AxKernelProfiles profiles)
++            throws IOException, XmlPullParserException {
++        String packages = null;
++        String scene = null;
++        int level = 0;
++        int firstLevel = 0;
++        int cpuLimit = -1;
++        int event;
++        while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
++            String tag = parser.getName();
++            if (event == XmlPullParser.END_TAG && TAG_APP.equals(tag)) {
++                profiles.addApps(AxKernelProfiles.fromThermalConfig(scene, firstLevel, cpuLimit),
++                        packages);
++                packages = null;
++            }
++            if (event != XmlPullParser.START_TAG) continue;
++            if (TAG_APP.equals(tag)) {
++                packages = parser.getAttributeValue(null, ATTR_PACKAGES);
++                scene = parser.getAttributeValue(null, "scene");
++                cpuLimit = -1;
++            } else if (packages != null && "level".equals(tag)) {
++                level = AxKernelUtils.extractNumber(parser.getAttributeValue(null, ATTR_ID));
++            } else if (packages != null && cpuLimit < 0 && "action".equals(tag)
++                    && TAG_CPU.equals(parser.getAttributeValue(null, "unit"))) {
++                firstLevel = level;
++                cpuLimit = AxKernelUtils.extractNumber(parser.getAttributeValue(null, "status"));
++            }
++        }
++    }
++
++    /** Only when the device swaps to zram. */
++    private static void findZram(ArrayList<KernelControlNode> controls,
++            Map<String, String> defaults) {
++        long bytes = AxKernelUtils.readSysfsLong(DIR_ZRAM + "/disksize", 0);
++        if (bytes <= 0) return;
++        String path = DIR_ZRAM + "/comp_algorithm";
++        String text = AxKernelUtils.readSysfsString(path);
++        addChoice(controls, ID_ZRAM_ALGORITHM, AxKernelControl.TYPE_ZRAM_ALGORITHM, path,
++                text.replace("[", "").replace("]", "").split("\\s+"),
++                AxKernelUtils.selected(text));
++
++        // Up to the size of the memory, and what the device uses now
++        TreeSet<Integer> sizes = new TreeSet<>();
++        long memory = Process.getTotalMemory();
++        for (int gb : ZRAM_SIZES_GB) {
++            if ((long) gb << 30 <= memory * 5 / 4) sizes.add(gb * 1024);
++        }
++        int current = (int) (bytes >> 20);
++        sizes.add(current);
++        addNumber(sizes, defaults.get(ID_ZRAM_SIZE));
++        addChoice(controls, ID_ZRAM_SIZE, AxKernelControl.TYPE_ZRAM_SIZE, DIR_ZRAM + "/disksize",
++                names(sizes), Integer.toString(current));
++
++        int swappiness = AxKernelUtils.readSysfsInt(FILE_SWAPPINESS, -1);
++        if (swappiness < 0) return;
++        TreeSet<Integer> steps = new TreeSet<>();
++        for (int i = 0; i <= (swappiness > 100 || isAtLeast(5, 8) ? 200 : 100); i += 10) {
++            steps.add(i);
++        }
++        steps.add(swappiness);
++        addNumber(steps, defaults.get(ID_SWAPPINESS));
++        addChoice(controls, ID_SWAPPINESS, AxKernelControl.TYPE_SWAPPINESS, FILE_SWAPPINESS,
++                names(steps), Integer.toString(swappiness));
++    }
++
++    private static void addChoice(ArrayList<KernelControlNode> controls, String id, int type,
++            String path, String[] names, String current) {
++        if (names.length < 2) return;
++        controls.add(new KernelControlNode(id, GROUP_MEMORY, type, path,
++                stringIndex(names, current), indexedValues(names.length),
++                names, names));
+     }
+ 
+-    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++    private static void addNumber(TreeSet<Integer> values, String number) {
++        int value = AxKernelUtils.extractNumber(number);
++        if (value >= 0) values.add(value);
++    }
++
++    private static String[] names(TreeSet<Integer> values) {
++        return values.stream().map(String::valueOf).toArray(String[]::new);
++    }
++
++    /** Whether the kernel is this version or newer; 5.8 raised the swappiness range to 200. */
++    private static boolean isAtLeast(int major, int minor) {
++        String[] version = System.getProperty("os.version", "0.0").split("[^0-9]+");
++        if (version.length < 2) return false;
++        int first = AxKernelUtils.extractNumber(version[0]);
++        return first > major
++                || first == major && AxKernelUtils.extractNumber(version[1]) >= minor;
++    }
++
++    /** One control for all disks of the internal storage: UFS shows several, eMMC and NVMe one. */
++    private static void findIoScheduler(ArrayList<KernelControlNode> controls, String wanted) {
++        String[] disks = new File(DIR_BLOCK).list((dir, name) -> name.matches(wanted));
++        if (disks == null) return;
++        Arrays.sort(disks);
++        List<String> paths = new ArrayList<>();
++        String[] schedulers = new String[0];
++        String current = null;
++        for (String disk : disks) {
++            String path = DIR_BLOCK + "/" + disk + "/queue/scheduler";
++            String text = AxKernelUtils.readSysfsString(path);
++            String[] names = text.replace("[", "").replace("]", "").split("\\s+");
++            if (names.length < 2) continue;
++            if (paths.isEmpty()) {
++                schedulers = names;
++                current = AxKernelUtils.selected(text);
++            }
++            paths.add(path);
++        }
++        if (paths.isEmpty()) return;
++        controls.add(new KernelControlNode(ID_IO_SCHEDULER, GROUP_STORAGE,
++                AxKernelControl.TYPE_IO_SCHEDULER, paths.get(0),
++                stringIndex(schedulers, current),
++                indexedValues(schedulers.length), schedulers, schedulers,
++                paths.subList(1, paths.size()).toArray(new String[0])));
++    }
++
++    private static void findTcpCongestion(ArrayList<KernelControlNode> controls) {
++        String[] names = AxKernelUtils.readSysfsTokens(DIR_IPV4 + "/tcp_available_congestion_control");
++        if (names.length < 2) return;
++        String path = DIR_IPV4 + "/tcp_congestion_control";
++        controls.add(new KernelControlNode(ID_TCP_CONGESTION, GROUP_NETWORK,
++                AxKernelControl.TYPE_TCP_CONGESTION, path,
++                stringIndex(names, AxKernelUtils.readSysfsString(path)),
++                indexedValues(names.length), names, names));
++    }
++
++    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig, Options options) {
+         try (FileInputStream stream = new FileInputStream(file)) {
+-            readConfig(Xml.resolvePullParser(stream), controls, metricsConfig);
++            readConfig(Xml.resolvePullParser(stream), controls, metricsConfig, options);
+         } catch (IOException | XmlPullParserException e) {
+             Slog.w(TAG, "Failed to read " + file, e);
+         }
+@@ -175,7 +372,8 @@ final class AxKernelConfigLoader {
+         return false;
+     }
+ 
+-    private static void readConfig(TypedXmlPullParser parser, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig)
++    private static void readConfig(TypedXmlPullParser parser, ArrayList<KernelControlNode> controls,
++            AxKernelMetricsReader.Config metricsConfig, Options options)
+             throws IOException, XmlPullParserException {
+         int event;
+         while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
+@@ -183,7 +381,66 @@ final class AxKernelConfigLoader {
+             String tag = parser.getName();
+             if (TAG_CPU.equals(tag)) parseCpu(parser, controls, metricsConfig);
+             if (TAG_GPU.equals(tag)) parseGpu(parser, controls, metricsConfig);
++            readOptions(tag, parser, options);
++        }
++    }
++
++    /**
++     * <pre>
++     * &lt;profile default="schedutil" />
++     * &lt;profile name="power_saver" cpuMax="70" gpuMax="60" />
++     * &lt;profile name="performance" cpuMin="50" gpuMin="50" />
++     * &lt;battery-saver profile="default|power_saver|none" />
++     * &lt;app profile="performance" pkgs="com.example.one,com.example.two" />
++     * &lt;io-scheduler disks="sda,sdb" default="bfq" />
++     * &lt;tcp-congestion default="cubic" />
++     * &lt;zram algorithm="lz4" sizeMb="4096" swappiness="100" />
++     * </pre>
++     * All of it is optional. The default of the profile is the governor, the limits are percent of
++     * the highest speed. enabled="false" hides the I/O scheduler, TCP or zram.
++     */
++    private static void readOptions(String tag, TypedXmlPullParser parser, Options options) {
++        String value = parser.getAttributeValue(null, ATTR_DEFAULT);
++        switch (tag) {
++            case TAG_PROFILE:
++                if (!TextUtils.isEmpty(value)) options.governor = value.trim();
++                options.profiles.configure(parser.getAttributeValue(null, ATTR_NAME),
++                        parser.getAttributeValue(null, "cpuMax"),
++                        parser.getAttributeValue(null, "gpuMax"),
++                        parser.getAttributeValue(null, "cpuMin"),
++                        parser.getAttributeValue(null, "gpuMin"));
++                break;
++            case TAG_BATTERY_SAVER:
++                options.profiles.configureBatterySaver(
++                        parser.getAttributeValue(null, TAG_PROFILE));
++                break;
++            case TAG_APP:
++                options.profiles.addApps(parser.getAttributeValue(null, TAG_PROFILE),
++                        parser.getAttributeValue(null, ATTR_PACKAGES));
++                break;
++            case TAG_IO_SCHEDULER:
++                String disks = parser.getAttributeValue(null, ATTR_DISKS);
++                if (!TextUtils.isEmpty(disks)) {
++                    options.disks = disks.trim().replaceAll("[\\s,]+", "|");
++                }
++                putDefault(options, ID_IO_SCHEDULER, value);
++                break;
++            case TAG_TCP_CONGESTION:
++                putDefault(options, ID_TCP_CONGESTION, value);
++                break;
++            case TAG_ZRAM:
++                putDefault(options, ID_ZRAM_ALGORITHM, parser.getAttributeValue(null, "algorithm"));
++                putDefault(options, ID_ZRAM_SIZE, parser.getAttributeValue(null, "sizeMb"));
++                putDefault(options, ID_SWAPPINESS, parser.getAttributeValue(null, "swappiness"));
++                break;
++            default:
++                return;
+         }
++        if ("false".equals(parser.getAttributeValue(null, ATTR_ENABLED))) options.hidden.add(tag);
++    }
++
++    private static void putDefault(Options options, String id, String value) {
++        if (!TextUtils.isEmpty(value)) options.defaults.put(id, value.trim());
+     }
+ 
+     private static String resolveCpuId(String id, String name, String node, int index) {
+@@ -225,8 +482,9 @@ final class AxKernelConfigLoader {
+ 
+         int[] freqs = AxKernelUtils.readSysfsIntList(availPath);
+         if (freqs.length > 0 && canUse(minPath) && canUse(maxPath)) {
+-            int defMin = AxKernelUtils.readSysfsInt(minPath, freqs[0]);
+-            int defMax = AxKernelUtils.readSysfsInt(maxPath, freqs[freqs.length - 1]);
++            // Not what the nodes say now: that can be a boost or a thermal limit
++            int defMin = freqs[0];
++            int defMax = freqs[freqs.length - 1];
+             String[] labels = AxKernelUtils.formatFrequencyLabels(freqs);
+             String[] writeValues = AxKernelUtils.toStringValues(freqs);
+             controls.add(new KernelControlNode(minId, group, AxKernelControl.TYPE_CPU_MIN_FREQ, minPath, defMin, freqs, labels, writeValues));
+@@ -235,7 +493,7 @@ final class AxKernelConfigLoader {
+ 
+         String[] govs = AxKernelUtils.readSysfsTokens(govAvail);
+         if (govs.length > 0 && canUse(govPath)) {
+-            int defGov = stringIndex(govs, AxKernelUtils.readSysfsString(govPath), DEFAULT_GOV_INDEX);
++            int defGov = stringIndex(govs, AxKernelUtils.readSysfsString(govPath));
+             int[] indices = indexedValues(govs.length);
+             controls.add(new KernelControlNode(govId, group, AxKernelControl.TYPE_CPU_GOVERNOR, govPath, defGov, indices, govs, govs));
+         }
+@@ -262,8 +520,8 @@ final class AxKernelConfigLoader {
+         long multiplier = parseMultiplier(parser);
+         int[] freqs = resolveGpuFrequencies(parser, baseNode);
+         if (freqs.length > 0 && canUse(minPath) && canUse(maxPath)) {
+-            int rawDefMin = AxKernelUtils.readSysfsInt(minPath, freqs[0]);
+-            int rawDefMax = AxKernelUtils.readSysfsInt(maxPath, freqs[freqs.length - 1]);
++            int rawDefMin = freqs[0];
++            int rawDefMax = freqs[freqs.length - 1];
+             int[] availableKhz = AxKernelUtils.toKhzList(freqs, multiplier);
+             String[] writeValues = AxKernelUtils.toStringValues(freqs);
+             String[] labels = AxKernelUtils.formatFrequencyLabels(availableKhz);
+@@ -402,8 +660,8 @@ final class AxKernelConfigLoader {
+         if (freqs.length == 0) return;
+         String minPath = new File(policyDir, NODE_SCALING_MIN_FREQ).getAbsolutePath();
+         String maxPath = new File(policyDir, NODE_SCALING_MAX_FREQ).getAbsolutePath();
+-        int defMin = AxKernelUtils.readSysfsInt(minPath, freqs[0]);
+-        int defMax = AxKernelUtils.readSysfsInt(maxPath, freqs[freqs.length - 1]);
++        int defMin = freqs[0];
++        int defMax = freqs[freqs.length - 1];
+         String[] labels = AxKernelUtils.formatFrequencyLabels(freqs);
+         String[] writeValues = AxKernelUtils.toStringValues(freqs);
+         controls.add(new KernelControlNode(ID_POLICY_PREFIX + policyIndex + SUFFIX_MIN_FREQ, group, AxKernelControl.TYPE_CPU_MIN_FREQ, minPath, defMin, freqs, labels, writeValues));
+@@ -415,7 +673,7 @@ final class AxKernelConfigLoader {
+         String[] governors = AxKernelUtils.readSysfsTokens(availGovFile.getAbsolutePath());
+         if (governors.length == 0) return;
+         String govPath = new File(policyDir, NODE_SCALING_GOVERNOR).getAbsolutePath();
+-        int defGov = stringIndex(governors, AxKernelUtils.readSysfsString(govPath), DEFAULT_GOV_INDEX);
++        int defGov = stringIndex(governors, AxKernelUtils.readSysfsString(govPath));
+         int[] indices = indexedValues(governors.length);
+         controls.add(new KernelControlNode(ID_POLICY_PREFIX + policyIndex + SUFFIX_GOVERNOR, group, AxKernelControl.TYPE_CPU_GOVERNOR, govPath, defGov, indices, governors, governors));
+     }
+@@ -434,8 +692,8 @@ final class AxKernelConfigLoader {
+ 
+     private static void addGpuControlsIfPresent(File minFreq, File maxFreq, int[] freqs, List<KernelControlNode> controls, long multiplier) {
+         if (freqs.length == 0 || !minFreq.isFile() || !maxFreq.isFile()) return;
+-        int rawDefMin = AxKernelUtils.readSysfsInt(minFreq.getAbsolutePath(), freqs[0]);
+-        int rawDefMax = AxKernelUtils.readSysfsInt(maxFreq.getAbsolutePath(), freqs[freqs.length - 1]);
++        int rawDefMin = freqs[0];
++        int rawDefMax = freqs[freqs.length - 1];
+         int[] availableKhz = AxKernelUtils.toKhzList(freqs, multiplier);
+         String[] writeValues = AxKernelUtils.toStringValues(freqs);
+         String[] labels = AxKernelUtils.formatFrequencyLabels(availableKhz);
+@@ -519,13 +777,14 @@ final class AxKernelConfigLoader {
+         return values;
+     }
+ 
+-    private static int stringIndex(String[] items, String target, int def) {
++    /** The position of a name, or -1. */
++    private static int stringIndex(String[] items, String target) {
+         if (items != null && target != null) {
+             for (int i = 0; i < items.length; i++) {
+                 if (items[i].equals(target)) return i;
+             }
+         }
+-        return def;
++        return -1;
+     }
+ 
+     private static boolean canUse(String path) {
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelInitWriter.java b/ax_km_server/src/com/android/server/kernel/AxKernelInitWriter.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..731515fd0ce57924d563ace683feee177336b4b8
+--- /dev/null
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelInitWriter.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (C) 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
++ * except in compliance with the License. You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software distributed under the
++ * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ */
++
++package com.android.server.kernel;
++
++import android.os.SystemClock;
++import android.os.SystemProperties;
++
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * Has init write the nodes that belong to root. The I/O scheduler creates its files again on every
++ * change, so handing them to system_server once at boot would not last. init only knows the few
++ * places in init.axion.kernel_manager.rc, and only system_server may set these properties.
++ */
++final class AxKernelInitWriter {
++    private static final String PROP_DEVICE = "sys.ax_km.device";
++    private static final String PROP_VALUE = "sys.ax_km.value";
++    private static final String PROP_APPLY = "sys.ax_km.apply";
++    private static final String DONE = "done";
++
++    private static final String TCP_CONGESTION = "/proc/sys/net/ipv4/tcp_congestion_control";
++    private static final String SWAPPINESS = "/proc/sys/vm/swappiness";
++    private static final Pattern IO_SCHEDULER =
++            Pattern.compile("/sys/block/([a-z0-9]+)/queue/scheduler");
++    private static final Pattern VALUE = Pattern.compile("[A-Za-z0-9_-]+");
++
++    private static final long TIMEOUT_MS = 1000;
++
++    private AxKernelInitWriter() {
++    }
++
++    /** Returns once init is done. False for any other node, or when init does not answer. */
++    static synchronized boolean write(String path, String value) {
++        if (!VALUE.matcher(value).matches()) return false;
++        Matcher m;
++        if (TCP_CONGESTION.equals(path)) {
++            return apply("tcp_congestion", "", value);
++        } else if (SWAPPINESS.equals(path)) {
++            return apply("swappiness", "", value);
++        } else if ((m = IO_SCHEDULER.matcher(path)).matches()) {
++            return apply("io_scheduler", m.group(1), value);
++        }
++        return false;
++    }
++
++    private static boolean apply(String action, String device, String value) {
++        SystemProperties.set(PROP_DEVICE, device);
++        SystemProperties.set(PROP_VALUE, value);
++        SystemProperties.set(PROP_APPLY, action);
++        long end = SystemClock.uptimeMillis() + TIMEOUT_MS;
++        while (SystemClock.uptimeMillis() < end) {
++            if (DONE.equals(SystemProperties.get(PROP_APPLY))) return true;
++            SystemClock.sleep(10);
++        }
++        return false;
++    }
++}
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
+index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1c3e3f5b8 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
+@@ -14,21 +14,26 @@
+ 
+ package com.android.server.kernel;
+ 
++import android.content.BroadcastReceiver;
+ import android.content.ContentResolver;
+ import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.database.ContentObserver;
+ import android.net.Uri;
+ import android.os.Binder;
+ import android.os.Handler;
+ import android.os.HandlerThread;
++import android.os.PowerManager;
+ import android.os.PowerManagerInternal;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.text.TextUtils;
+-import android.util.ArrayMap;
+ import android.util.Slog;
+ 
+ import com.android.internal.kernel.AxKernelControl;
++import com.android.internal.kernel.AxKernelManager;
+ import com.android.internal.kernel.AxKernelMetrics;
+ import com.android.server.LocalServices;
+ import com.android.server.kernel.AxKernelConfigLoader;
+@@ -40,6 +45,7 @@ import java.util.ArrayList;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Objects;
+ 
+ public final class AxKernelManagerService {
+     private static final String TAG = "AxKernelManager";
+@@ -56,17 +62,29 @@ public final class AxKernelManagerService {
+     private static final int INDEX_SMALL_CLUSTER = 0;
+     private static final int INDEX_BIG_CLUSTER = 1;
+     private static final String EMPTY_STRING = "";
++    private static final String SETTING_PREFIX = "ax_km_";
++    private static final String PROP_BOOT_DEFAULT = "sys.ax_km.";
++    private static final String PROP_NEXT_BOOT = "persist.sys.ax_km.";
++    // Both are gone after a reboot, but not when only the framework restarts
++    private static final String PROP_FIRST_VALUE = "sys.ax_km.first.";
++    private static final String PROP_BOOT_DONE = "sys.ax_km.boot_done";
++    private static final long BOOT_SCRIPTS_MS = 10_000;
+ 
+     private static volatile AxKernelManagerService sInstance;
+ 
+     private final Object mLock = new Object();
+     private final ContentResolver mResolver;
+-    private final ArrayMap<String, KernelControlNode> mControls = new ArrayMap<>();
+-    private final ArrayMap<Uri, KernelControlNode> mUriToControl = new ArrayMap<>();
++    // In the order of the config, so the clusters go from little to prime
++    private final LinkedHashMap<String, KernelControlNode> mControls = new LinkedHashMap<>();
++    private AxKernelProfiles mProfiles = new AxKernelProfiles();
+     private final AxKernelMetricsReader mMetricsReader = new AxKernelMetricsReader();
+     private final HandlerThread mHandlerThread;
+     private final Handler mHandler;
+-    private final SettingsObserver mSettingsObserver;
++    private final Context mContext;
++    private final AxKernelAppProfiles mAppProfiles;
++    private volatile boolean mBatterySaver;
++    // PAUSED_*, or null
++    private String mPaused;
+ 
+     public static synchronized AxKernelManagerService getInstance(Context context) {
+         if (sInstance == null) {
+@@ -80,20 +98,107 @@ public final class AxKernelManagerService {
+     }
+ 
+     public AxKernelManagerService(Context context) {
++        mContext = context;
+         mResolver = context.getContentResolver();
+         mHandlerThread = new HandlerThread(THREAD_NAME);
+         mHandlerThread.start();
+         mHandler = new Handler(mHandlerThread.getLooper());
+-        mSettingsObserver = new SettingsObserver(mHandler);
++        mAppProfiles = new AxKernelAppProfiles(context, mHandler, this::applyAll);
+     }
+ 
+     public void systemReady() {
+         refreshControls();
+-        applyPersistedValues();
++        mResolver.registerContentObserver(Settings.Secure.CONTENT_URI, true,
++                new SettingsObserver(mHandler), UserHandle.USER_ALL);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                mHandler.postDelayed(AxKernelManagerService.this::onBootScriptsDone,
++                        BOOT_SCRIPTS_MS);
++            }
++        }, new IntentFilter(Intent.ACTION_BOOT_COMPLETED), null, mHandler);
++        mHandler.post(() -> publishPaused(null));
++        mHandler.post(this::applyAll);
++        String deviceApps = mProfiles.appsToString();
++        Settings.Secure.putStringForUser(mResolver, AxKernelManager.SETTING_DEVICE_APP_PROFILES,
++                deviceApps.isEmpty() ? null : deviceApps, UserHandle.USER_CURRENT);
++        mAppProfiles.setDeviceProfiles(deviceApps);
++        mAppProfiles.start();
++        PowerManager power = mContext.getSystemService(PowerManager.class);
++        if (power != null) {
++            mContext.registerReceiver(new BroadcastReceiver() {
++                @Override
++                public void onReceive(Context context, Intent intent) {
++                    updateBatterySaver(power);
++                }
++            }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), null, mHandler);
++            mHandler.post(() -> updateBatterySaver(power));
++        }
++    }
++
++    private String getSaved(String key) {
++        return Settings.Secure.getStringForUser(mResolver, key, UserHandle.USER_CURRENT);
++    }
++
++    private void updateBatterySaver(PowerManager power) {
++        boolean on = power.isPowerSaveMode();
++        if (mBatterySaver == on) return;
++        mBatterySaver = on;
++        applyAll();
++    }
++
++    /** Tells the settings page why the profile is not fully used, null when it is. */
++    private void publishPaused(String reason) {
++        Settings.Secure.putStringForUser(mResolver, AxKernelManager.SETTING_PAUSED, reason,
++                UserHandle.USER_CURRENT);
++    }
++
++    /**
++     * The scripts that run at the end of the boot set governors and schedulers after us: what they
++     * chose is the real default, and what the user chose has to go in again.
++     */
++    private void onBootScriptsDone() {
+         synchronized (mLock) {
++            // zram is often set up by those scripts, so it was not there yet at systemReady
++            ArrayList<KernelControlNode> found = new ArrayList<>();
++            AxKernelConfigLoader.load(found, new AxKernelMetricsReader.Config(),
++                    new AxKernelProfiles());
++            for (KernelControlNode control : found) {
++                if (mControls.putIfAbsent(control.id, control) == null) useFirstValue(control);
++            }
++            boolean firstTime = !SystemProperties.getBoolean(PROP_BOOT_DONE, false);
+             for (KernelControlNode control : mControls.values()) {
+-                registerObserverForControl(control);
++                if (!control.isNamed() || control.configDefault) continue;
++                if (control.isBootOnly()) {
++                    // ax_zram_setup tells what was there before it changed anything
++                    int before = control.valueOf(SystemProperties.get(PROP_BOOT_DEFAULT
++                            + control.id.substring(SETTING_PREFIX.length())));
++                    if (before >= 0) control.defaultValue = before;
++                    continue;
++                }
++                // After a restart of the framework the nodes have what the user chose
++                if (!firstTime) continue;
++                int current = control.readValue();
++                if (control.writtenValue == null || current != control.writtenValue) {
++                    control.defaultValue = current;
++                    SystemProperties.set(PROP_FIRST_VALUE + control.id,
++                            control.toFileValue(current));
++                }
+             }
++            SystemProperties.set(PROP_BOOT_DONE, "1");
++        }
++        applyAll();
++    }
++
++    /** The default is what a node had the first time we saw it since the device booted. */
++    private static void useFirstValue(KernelControlNode control) {
++        if (!control.isNamed() || control.isBootOnly() || control.configDefault) return;
++        String property = PROP_FIRST_VALUE + control.id;
++        int first = control.valueOf(SystemProperties.get(property));
++        if (first >= 0) {
++            control.defaultValue = first;
++        } else {
++            SystemProperties.set(property, control.toFileValue(control.defaultValue));
+         }
+     }
+ 
+@@ -114,7 +219,8 @@ public final class AxKernelManagerService {
+             synchronized (mLock) {
+                 KernelControlNode control = mControls.get(id);
+                 if (control == null) return false;
+-                applyCoordinatedControlValueLocked(control, value);
++                saveLocked(control, control.coerce(value));
++                applyAllLocked();
+                 return true;
+             }
+         } finally {
+@@ -131,63 +237,155 @@ public final class AxKernelManagerService {
+         }
+     }
+ 
+-    private void registerObserverForControl(KernelControlNode control) {
+-        if (control == null || TextUtils.isEmpty(control.id)) return;
+-        Uri uri = Settings.Secure.getUriFor(control.id);
+-        if (uri == null) return;
+-        mResolver.registerContentObserver(uri, false, mSettingsObserver, UserHandle.USER_ALL);
++    private void saveLocked(KernelControlNode control, int value) {
++        if (control.isNamed()) {
++            Settings.Secure.putStringForUser(mResolver, control.id, control.toFileValue(value),
++                    UserHandle.USER_CURRENT);
++            return;
++        }
++        Settings.Secure.putIntForUser(mResolver, control.id, value, UserHandle.USER_CURRENT);
++        // The other limit follows when they would cross
++        KernelControlNode companion = findCompanionNodeLocked(control, companionType(control.type));
++        if (companion == null) return;
++        int other = companion.getSavedValue(mResolver);
++        if (isMaxFreq(control.type) ? value < other : value > other) {
++            Settings.Secure.putIntForUser(mResolver, companion.id, companion.coerce(value),
++                    UserHandle.USER_CURRENT);
++        }
++    }
++
++    private static int companionType(int type) {
++        switch (type) {
++            case AxKernelControl.TYPE_CPU_MAX_FREQ: return AxKernelControl.TYPE_CPU_MIN_FREQ;
++            case AxKernelControl.TYPE_CPU_MIN_FREQ: return AxKernelControl.TYPE_CPU_MAX_FREQ;
++            case AxKernelControl.TYPE_GPU_MAX_FREQ: return AxKernelControl.TYPE_GPU_MIN_FREQ;
++            default: return AxKernelControl.TYPE_GPU_MAX_FREQ;
++        }
+     }
+ 
+-    private KernelControlNode findControlByUri(Uri uri) {
+-        if (uri == null) return null;
++    private void applyAll() {
+         synchronized (mLock) {
+-            return mUriToControl.get(uri);
++            applyAllLocked();
+         }
+     }
+ 
+-    private void applyControlUpdate(KernelControlNode control, int value, boolean isOverride) {
+-        tryWrite(control, value);
+-        notifyPowerManager(control, value, isOverride);
+-    }
+-
+-    private void applyCoordinatedControlValueLocked(KernelControlNode control, int value) {
+-        int resolvedValue = control.coerce(value);
+-        if (isMaxFreq(control.type)) {
+-            int companionType = control.type == AxKernelControl.TYPE_CPU_MAX_FREQ
+-                    ? AxKernelControl.TYPE_CPU_MIN_FREQ : AxKernelControl.TYPE_GPU_MIN_FREQ;
+-            KernelControlNode minNode = findCompanionNodeLocked(control, companionType);
+-            if (minNode != null) {
+-                int currentMin = minNode.getSavedValue(mResolver);
+-                if (resolvedValue < currentMin) {
+-                    int adjustedMin = minNode.coerce(resolvedValue);
+-                    tryWrite(minNode, adjustedMin);
+-                    Settings.Secure.putIntForUser(mResolver, minNode.id, adjustedMin, UserHandle.USER_CURRENT);
+-                    notifyPowerManager(minNode, adjustedMin, adjustedMin != minNode.defaultValue);
++    /** Brings every node to what the settings say. */
++    private void applyAllLocked() {
++        String chosen = AxKernelProfiles.resolve(mAppProfiles.current(),
++                getSaved(AxKernelManager.SETTING_PROFILE));
++        String saver = mBatterySaver ? mProfiles.batterySaver : null;
++        String profile = AxKernelProfiles.withBatterySaver(chosen, saver);
++        boolean paused = !profile.equals(chosen);
++        boolean custom = AxKernelManager.PROFILE_CUSTOM.equals(profile);
++        // Only what raises the speed is dropped: the limits of a custom profile save power
++        boolean raise = saver == null;
++        for (KernelControlNode control : mControls.values()) {
++            if (isMinFreq(control.type)) {
++                paused |= applyLimitsLocked(control, findCompanionNodeLocked(control,
++                        companionType(control.type)), profile, raise);
++            } else if (control.isBootOnly()) {
++                keepForBoot(control);
++            } else if (control.isNamed()) {
++                int value = control.getSavedValue(mResolver);
++                if (control.type == AxKernelControl.TYPE_CPU_GOVERNOR
++                        && value != control.defaultValue) {
++                    String governor = control.toFileValue(value);
++                    if (!custom || !AxKernelProfiles.isGovernorAllowed(governor, raise)) {
++                        paused |= custom && AxKernelProfiles.isGovernorAllowed(governor, true);
++                        value = control.defaultValue;
++                    }
+                 }
++                // Leave a node alone that nobody changed: boot scripts may still set it
++                boolean touched = control.writtenValue != null || control.configDefault
++                        || value != control.defaultValue;
++                if (touched && control.readValue() != value) tryWrite(control, value);
+             }
+-        } else if (isMinFreq(control.type)) {
+-            int companionType = control.type == AxKernelControl.TYPE_CPU_MIN_FREQ
+-                    ? AxKernelControl.TYPE_CPU_MAX_FREQ : AxKernelControl.TYPE_GPU_MAX_FREQ;
+-            KernelControlNode maxNode = findCompanionNodeLocked(control, companionType);
+-            if (maxNode != null) {
+-                int currentMax = maxNode.getSavedValue(mResolver);
+-                if (resolvedValue > currentMax) {
+-                    int adjustedMax = maxNode.coerce(resolvedValue);
+-                    tryWrite(maxNode, adjustedMax);
+-                    Settings.Secure.putIntForUser(mResolver, maxNode.id, adjustedMax, UserHandle.USER_CURRENT);
+-                    notifyPowerManager(maxNode, adjustedMax, adjustedMax != maxNode.defaultValue);
++        }
++        String reason = paused ? AxKernelManager.PAUSED_BATTERY_SAVER : null;
++        if (!Objects.equals(reason, mPaused)) {
++            mPaused = reason;
++            mHandler.post(() -> publishPaused(reason));
++        }
++    }
++
++    /** ax_zram_setup cannot read the settings, so what is saved is passed on in properties. */
++    private void keepForBoot(KernelControlNode control) {
++        String saved = getSaved(control.id);
++        String value = saved != null && control.valueOf(saved) >= 0 ? saved
++                : control.configDefault ? control.toFileValue(control.defaultValue) : EMPTY_STRING;
++        String property = PROP_NEXT_BOOT + control.id.substring(SETTING_PREFIX.length());
++        if (!value.equals(SystemProperties.get(property))) SystemProperties.set(property, value);
++    }
++
++    /** Returns whether a raised minimum was left out because it may not {@code raise} speeds. */
++    private boolean applyLimitsLocked(KernelControlNode min, KernelControlNode max, String profile,
++            boolean raise) {
++        if (max == null) return false;
++        boolean held = false;
++        boolean cpu = min.type == AxKernelControl.TYPE_CPU_MIN_FREQ;
++        int maxValue = max.defaultValue;
++        int minValue = min.defaultValue;
++        switch (profile) {
++            case AxKernelManager.PROFILE_CUSTOM:
++                if (Settings.Secure.getIntForUser(mResolver, cpu
++                        ? AxKernelManager.SETTING_CPU_LIMITS : AxKernelManager.SETTING_GPU_LIMITS,
++                        0, UserHandle.USER_CURRENT) != 0) {
++                    maxValue = max.getSavedValue(mResolver);
++                    minValue = min.getSavedValue(mResolver);
++                    if (!raise && minValue > min.defaultValue) {
++                        minValue = min.defaultValue;
++                        held = true;
++                    }
+                 }
+-            }
++                break;
++            case AxKernelManager.PROFILE_POWER_SAVER:
++                if (!cpu || isFastClusterLocked(max)) {
++                    maxValue = AxKernelProfiles.atMost(max.availableValues,
++                            cpu ? mProfiles.saverCpuMax : mProfiles.saverGpuMax);
++                }
++                break;
++            case AxKernelManager.PROFILE_PERFORMANCE:
++                if (mAppProfiles.isScreenOn()) {
++                    minValue = AxKernelProfiles.atLeast(min.availableValues,
++                            cpu ? mProfiles.performanceCpuMin : mProfiles.performanceGpuMin);
++                }
++                break;
++            default:
++                break;
++        }
++        minValue = Math.min(minValue, maxValue);
++        // The kernel refuses a maximum below the minimum
++        if (maxValue < min.readValue()) {
++            applyLimit(min, minValue);
++            applyLimit(max, maxValue);
++        } else {
++            applyLimit(max, maxValue);
++            applyLimit(min, minValue);
++        }
++        return held;
++    }
++
++    private void applyLimit(KernelControlNode control, int value) {
++        if (control.writtenValue == null && value == control.defaultValue) return;
++        tryWrite(control, value);
++        notifyPowerManager(control, value, value != control.defaultValue);
++    }
++
++    /** Not the slowest cluster, unless all are the same. */
++    private boolean isFastClusterLocked(KernelControlNode max) {
++        int lowest = max.defaultValue;
++        int highest = max.defaultValue;
++        for (KernelControlNode other : mControls.values()) {
++            if (other.type != AxKernelControl.TYPE_CPU_MAX_FREQ) continue;
++            lowest = Math.min(lowest, other.defaultValue);
++            highest = Math.max(highest, other.defaultValue);
+         }
+-        tryWrite(control, resolvedValue);
+-        Settings.Secure.putIntForUser(mResolver, control.id, resolvedValue, UserHandle.USER_CURRENT);
+-        notifyPowerManager(control, resolvedValue, resolvedValue != control.defaultValue);
++        return max.defaultValue > lowest || lowest == highest;
+     }
+ 
+     private KernelControlNode findCompanionNodeLocked(KernelControlNode control, int targetType) {
+-        for (int i = 0; i < mControls.size(); i++) {
+-            KernelControlNode other = mControls.valueAt(i);
+-            if (other != null && other != control && other.type == targetType
++        for (KernelControlNode other : mControls.values()) {
++            if (other != control && other.type == targetType
+                     && TextUtils.equals(other.group, control.group)) {
+                 return other;
+             }
+@@ -209,40 +407,18 @@ public final class AxKernelManagerService {
+     private void refreshControlsLocked() {
+         ArrayList<KernelControlNode> controls = new ArrayList<>();
+         AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
+-        AxKernelConfigLoader.load(controls, metricsConfig);
++        mProfiles = new AxKernelProfiles();
++        AxKernelConfigLoader.load(controls, metricsConfig, mProfiles);
+         mControls.clear();
+-        mUriToControl.clear();
+         for (KernelControlNode control : controls) {
+             if (control == null || TextUtils.isEmpty(control.id)) continue;
+             mControls.put(control.id, control);
+-            Uri uri = Settings.Secure.getUriFor(control.id);
+-            if (uri != null) {
+-                mUriToControl.put(uri, control);
+-            }
++            useFirstValue(control);
+         }
+         mMetricsReader.setConfig(metricsConfig);
+         publishMetadata(controls);
+     }
+ 
+-    private void applyPersistedValues() {
+-        ArrayList<KernelControlNode> controls;
+-        synchronized (mLock) {
+-            controls = new ArrayList<>(mControls.values());
+-        }
+-        for (KernelControlNode control : controls) {
+-            restoreControlValue(control);
+-        }
+-    }
+-
+-    private void restoreControlValue(KernelControlNode control) {
+-        if (control == null || TextUtils.isEmpty(control.id)) return;
+-        int value = Settings.Secure.getIntForUser(mResolver, control.id, Integer.MIN_VALUE, UserHandle.USER_CURRENT);
+-        if (value == Integer.MIN_VALUE || !control.canUse()) return;
+-        synchronized (mLock) {
+-            applyCoordinatedControlValueLocked(control, value);
+-        }
+-    }
+-
+     private void notifyPowerManager(KernelControlNode control, int value, boolean isOverride) {
+         if (control == null || TextUtils.isEmpty(control.path)) return;
+         PowerManagerInternal pmi = LocalServices.getService(PowerManagerInternal.class);
+@@ -282,12 +458,6 @@ public final class AxKernelManagerService {
+         }
+     }
+ 
+-    private KernelControlNode findControl(String id) {
+-        synchronized (mLock) {
+-            return mControls.get(id);
+-        }
+-    }
+-
+     private ArrayList<KernelControlNode> getControlsList() {
+         long token = Binder.clearCallingIdentity();
+         try {
+@@ -374,16 +544,11 @@ public final class AxKernelManagerService {
+ 
+         @Override
+         public void onChange(boolean selfChange, Uri uri) {
+-            if (uri == null) return;
++            String key = uri == null ? null : uri.getLastPathSegment();
++            if (key == null) return;
++            if (AxKernelManager.SETTING_APP_PROFILES.equals(key)) mAppProfiles.reload();
+             synchronized (mLock) {
+-                KernelControlNode target = mUriToControl.get(uri);
+-                if (target == null || TextUtils.isEmpty(target.id)) return;
+-                int value = Settings.Secure.getIntForUser(mResolver, target.id, Integer.MIN_VALUE, UserHandle.USER_CURRENT);
+-                if (value == Integer.MIN_VALUE) {
+-                    applyControlUpdate(target, target.defaultValue, false);
+-                    return;
+-                }
+-                applyCoordinatedControlValueLocked(target, value);
++                if (key.startsWith(SETTING_PREFIX) || mControls.containsKey(key)) applyAllLocked();
+             }
+         }
+     }
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java b/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..970f159c66661c5b2df491c509060ccd28eae2c0
+--- /dev/null
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java
+@@ -0,0 +1,142 @@
++/*
++ * Copyright (C) 2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
++ * except in compliance with the License. You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software distributed under the
++ * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ */
++
++package com.android.server.kernel;
++
++import com.android.internal.kernel.AxKernelManager;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * What the profiles do: limits in percent of the highest speed, on the governor the device starts
++ * with. So they work the same whichever governors a kernel has.
++ */
++final class AxKernelProfiles {
++    // ponytail: starting values, not measured yet; a device sets its own in the config
++    int saverCpuMax = 70;
++    int saverGpuMax = 60;
++    int performanceCpuMin = 50;
++    int performanceGpuMin = 50;
++    /** What Battery Saver turns the profile into, or null when it changes nothing. */
++    String batterySaver = AxKernelManager.PROFILE_DEFAULT;
++
++    /** Anything but the names known here leaves what is there. */
++    void configureBatterySaver(String profile) {
++        if ("none".equals(profile)) {
++            batterySaver = null;
++        } else if (AxKernelManager.PROFILE_DEFAULT.equals(profile)
++                || AxKernelManager.PROFILE_POWER_SAVER.equals(profile)) {
++            batterySaver = profile;
++        }
++    }
++
++    /**
++     * The profile to run while Battery Saver is on. The default one only replaces performance: the
++     * limits of the others may be lower, and Battery Saver must not make a device faster.
++     */
++    static String withBatterySaver(String profile, String saver) {
++        if (AxKernelManager.PROFILE_POWER_SAVER.equals(saver)) return saver;
++        return saver != null && AxKernelManager.PROFILE_PERFORMANCE.equals(profile)
++                ? AxKernelManager.PROFILE_DEFAULT : profile;
++    }
++
++    /** Values of the config; anything that is not 1 to 100 leaves what is there. */
++    void configure(String profile, String cpuMax, String gpuMax, String cpuMin, String gpuMin) {
++        if (AxKernelManager.PROFILE_POWER_SAVER.equals(profile)) {
++            saverCpuMax = percent(cpuMax, saverCpuMax);
++            saverGpuMax = percent(gpuMax, saverGpuMax);
++        } else if (AxKernelManager.PROFILE_PERFORMANCE.equals(profile)) {
++            performanceCpuMin = percent(cpuMin, performanceCpuMin);
++            performanceGpuMin = percent(gpuMin, performanceGpuMin);
++        }
++    }
++
++    private static int percent(String text, int other) {
++        int value = AxKernelUtils.extractNumber(text);
++        return value >= 1 && value <= 100 ? value : other;
++    }
++
++    /** Profile per package, from the config of the device. */
++    final Map<String, String> apps = new LinkedHashMap<>();
++
++    /** {@code packages} is separated by commas. The first config that names an app decides. */
++    void addApps(String profile, String packages) {
++        if (packages == null || !isKnown(profile)) return;
++        for (String name : packages.split(",")) {
++            if (!name.isBlank()) apps.putIfAbsent(name.trim(), profile);
++        }
++    }
++
++    /** The {@link #apps} in the format of the setting. */
++    String appsToString() {
++        StringBuilder out = new StringBuilder();
++        apps.forEach((name, profile) -> out.append(out.length() > 0 ? ";" : "")
++                .append(name).append('=').append(profile));
++        return out.toString();
++    }
++
++    /**
++     * What an app of ax_perf_thermal.xml gets. That file limits the CPU step by step while the
++     * device warms up: no limit at the first step means the app needs speed, and a limit at one of
++     * the first steps, while it is still cool, means it should save power. Null for the others.
++     */
++    static String fromThermalConfig(String scene, int firstLevel, int cpuLimit) {
++        if ("game".equals(scene) || cpuLimit == 0) return AxKernelManager.PROFILE_PERFORMANCE;
++        return cpuLimit > 0 && firstLevel <= 4 ? AxKernelManager.PROFILE_POWER_SAVER : null;
++    }
++
++    /**
++     * The profile to run: the one of the app in front, then the chosen one, then the default. Names
++     * this version does not know, like the governors of earlier ones, are skipped.
++     */
++    static String resolve(String app, String chosen) {
++        if (isKnown(app)) return app;
++        // Not set: governors and limits saved before there were profiles stay in use
++        if (chosen == null) return AxKernelManager.PROFILE_CUSTOM;
++        return isKnown(chosen) ? chosen : AxKernelManager.PROFILE_DEFAULT;
++    }
++
++    private static boolean isKnown(String profile) {
++        return AxKernelManager.PROFILE_DEFAULT.equals(profile)
++                || AxKernelManager.PROFILE_POWER_SAVER.equals(profile)
++                || AxKernelManager.PROFILE_PERFORMANCE.equals(profile)
++                || AxKernelManager.PROFILE_CUSTOM.equals(profile);
++    }
++
++    /**
++     * Whether the custom profile may use a governor. powersave stays at the lowest speed whatever
++     * the load is, which makes a device unusable; performance stays at the highest one.
++     */
++    static boolean isGovernorAllowed(String governor, boolean raise) {
++        return !"powersave".equals(governor) && (raise || !"performance".equals(governor));
++    }
++
++    /** The highest speed that is no more than this share of the top one. {@code speeds} go up. */
++    static int atMost(int[] speeds, int percent) {
++        int out = speeds[0];
++        for (int speed : speeds) {
++            if (speed * 100L <= (long) speeds[speeds.length - 1] * percent) out = speed;
++        }
++        return out;
++    }
++
++    /** The lowest speed that is at least this share of the top one. */
++    static int atLeast(int[] speeds, int percent) {
++        for (int speed : speeds) {
++            if (speed * 100L >= (long) speeds[speeds.length - 1] * percent) return speed;
++        }
++        return speeds[speeds.length - 1];
++    }
++}
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelUtils.java b/ax_km_server/src/com/android/server/kernel/AxKernelUtils.java
+index 16e51989938ce04802665655f595bdc9c15ea0f3..01860925c8e468de4f9b9b3a1cd9adc360bfe476 100644
+--- a/ax_km_server/src/com/android/server/kernel/AxKernelUtils.java
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelUtils.java
+@@ -122,6 +122,22 @@ final class AxKernelUtils {
+         }
+     }
+ 
++    /** The chosen entry of a list like "kyber [bfq] none"; the text itself when none is marked. */
++    static String selected(String text) {
++        int start = text.indexOf('[');
++        int end = text.indexOf(']', start + 1);
++        return start >= 0 && end > start ? text.substring(start + 1, end) : text;
++    }
++
++    /** Writes a node, through init when this process may not open it. */
++    static void write(String path, String value) throws IOException {
++        if (new File(path).canWrite()) {
++            FileUtils.stringToFile(path, value);
++        } else if (!AxKernelInitWriter.write(path, value)) {
++            throw new IOException("Cannot write " + path);
++        }
++    }
++
+     static int readSysfsInt(String path, int defaultValue) {
+         String s = readSysfsString(path);
+         if (s.isEmpty()) return defaultValue;
+diff --git a/ax_km_server/src/com/android/server/kernel/KernelControlNode.java b/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
+index de030f95ee714b9594f46574692253bf311635ed..d31df4ce7ca104e21305df4398600b89faf10e16 100644
+--- a/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
++++ b/ax_km_server/src/com/android/server/kernel/KernelControlNode.java
+@@ -15,10 +15,10 @@
+ package com.android.server.kernel;
+ 
+ import android.content.ContentResolver;
+-import android.os.FileUtils;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.text.TextUtils;
++import android.util.Slog;
+ 
+ import com.android.internal.kernel.AxKernelControl;
+ 
+@@ -31,7 +31,12 @@ final class KernelControlNode {
+     final String group;
+     final int type;
+     final String path;
+-    final int defaultValue;
++    final String[] morePaths;
++    int defaultValue;
++    /** The default comes from the config, not from what the device booted with. */
++    boolean configDefault;
++    /** The last value written here, or null. */
++    Integer writtenValue;
+     final int[] availableValues;
+     final String[] valueLabels;
+     final String[] writeValues;
+@@ -42,6 +47,13 @@ final class KernelControlNode {
+ 
+     KernelControlNode(String id, String group, int type, String path, int defaultValue,
+             int[] availableValues, String[] valueLabels, String[] writeValues) {
++        this(id, group, type, path, defaultValue, availableValues, valueLabels, writeValues,
++                new String[0]);
++    }
++
++    /** {@code morePaths} get the same value as {@code path}. */
++    KernelControlNode(String id, String group, int type, String path, int defaultValue,
++            int[] availableValues, String[] valueLabels, String[] writeValues, String[] morePaths) {
+         this.id = Objects.requireNonNull(id, "Control id must not be null");
+         this.group = TextUtils.isEmpty(group) ? "Default" : group;
+         this.type = type;
+@@ -50,6 +62,7 @@ final class KernelControlNode {
+         this.availableValues = availableValues != null ? availableValues : new int[0];
+         this.valueLabels = valueLabels != null ? valueLabels : new String[0];
+         this.writeValues = writeValues != null ? writeValues : new String[0];
++        this.morePaths = morePaths;
+     }
+ 
+     boolean canUse() {
+@@ -78,15 +91,54 @@ final class KernelControlNode {
+     }
+ 
+     void writeValue(int value) throws IOException {
+-        FileUtils.stringToFile(path, toFileValue(value));
++        String text = toFileValue(value);
++        AxKernelUtils.write(path, text);
++        for (String more : morePaths) {
++            AxKernelUtils.write(more, text);
++        }
++        writtenValue = value;
++    }
++
++    /** Whether the value is one of a list of names, like a governor. */
++    boolean isNamed() {
++        return type == AxKernelControl.TYPE_CPU_GOVERNOR
++                || type == AxKernelControl.TYPE_IO_SCHEDULER
++                || type == AxKernelControl.TYPE_TCP_CONGESTION
++                || type == AxKernelControl.TYPE_SWAPPINESS
++                || isBootOnly();
++    }
++
++    /** zram can only change while it is empty: ax_zram_setup does it at boot. */
++    boolean isBootOnly() {
++        return type == AxKernelControl.TYPE_ZRAM_ALGORITHM
++                || type == AxKernelControl.TYPE_ZRAM_SIZE;
++    }
++
++    /** Takes a name from the config as the default, when the kernel has it. */
++    void setConfigDefault(String name) {
++        if (!isNamed() || TextUtils.isEmpty(name)) return;
++        int value = valueOf(name);
++        if (value < 0) {
++            Slog.w("AxKernelManager", id + ": this kernel has no " + name);
++            return;
++        }
++        defaultValue = value;
++        configDefault = true;
++    }
++
++    /** The value of a name, or -1. */
++    int valueOf(String name) {
++        for (int i = 0; i < writeValues.length && i < availableValues.length; i++) {
++            if (writeValues[i].equals(name)) return availableValues[i];
++        }
++        return -1;
+     }
+ 
+     AxKernelControl snapshot(ContentResolver resolver) {
+         if (!canUse() || TextUtils.isEmpty(id)) return null;
+-        // Report what the kernel is actually running instead of the value persisted in
+-        // Settings: the service is initialized during AMS.systemReady(), i.e. before the
+-        // device post-boot scripts had a chance to apply their runtime governor/freqs.
+-        int current = readValue();
++        // Names come from the kernel, boot scripts may have changed them. Limits come from the
++        // settings: the power HAL moves the minimum in the kernel all the time while it boosts.
++        int current = isNamed() ? readValue() : getSavedValue(resolver);
+         return new AxKernelControl(id, group, type, current, defaultValue, availableValues, valueLabels);
+     }
+ 
+@@ -94,6 +146,13 @@ final class KernelControlNode {
+         if (TextUtils.isEmpty(id)) {
+             return defaultValue;
+         }
++        if (isNamed()) {
++            String name = Settings.Secure.getStringForUser(resolver, id, UserHandle.USER_CURRENT);
++            int named = valueOf(name);
++            // Earlier versions saved the position in the list
++            if (named < 0 && name != null) named = AxKernelUtils.extractNumber(name);
++            return named >= 0 ? coerce(named) : defaultValue;
++        }
+         int saved = Settings.Secure.getIntForUser(resolver, id, Integer.MIN_VALUE, UserHandle.USER_CURRENT);
+         if (saved != Integer.MIN_VALUE) return coerce(saved);
+         if (id.startsWith("axion_")) {
+@@ -109,7 +168,9 @@ final class KernelControlNode {
+     }
+ 
+     int readValue() {
+-        String val = AxKernelUtils.readSysfsString(path);
++        String val = type == AxKernelControl.TYPE_ZRAM_SIZE
++                ? Long.toString(AxKernelUtils.readSysfsLong(path, 0) >> 20)
++                : AxKernelUtils.selected(AxKernelUtils.readSysfsString(path));
+         for (int i = 0; i < writeValues.length && i < availableValues.length; i++) {
+             if (writeValues[i].equals(val)) return availableValues[i];
+         }
+diff --git a/ax_memory_server/src/com/android/server/am/AxMemoryManager.java b/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
+index 63580d06d80fb7b4256cdfafb8875cec37dc43f2..00fc528aa144776902eb7aa95ec2d7dc557c4f7b 100644
+--- a/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
++++ b/ax_memory_server/src/com/android/server/am/AxMemoryManager.java
+@@ -50,6 +50,8 @@ public class AxMemoryManager implements IAxMemoryManager {
+     private static final String PROP_PRELOAD_FORCE_READ = "persist.sys.ax_mem.preload";
+     private static final String PROP_PRELOAD_MASK = "persist.sys.ax_mem.preload_mask";
+     private static final String PROP_SWAPPINESS = "persist.sys.ax_mem.swappiness";
++    // What the user picked in the Kernel Manager
++    private static final String PROP_USER_SWAPPINESS = "sys.ax_km.swappiness";
+     private static final String PROP_BOOST_CAMERA = "persist.sys.ax_mem.boost_camera";
+     private static final String PROP_CAMERA_PKG_OVERRIDE = "persist.sys.ax_mem.camera_pkg";
+     private static final String PROP_LOW_ADJ = "persist.sys.ax_mem.low_adj";
+@@ -842,12 +844,16 @@ public class AxMemoryManager implements IAxMemoryManager {
+         }
+     }
+ 
++    private int defaultSwappiness() {
++        return SystemProperties.getInt(PROP_USER_SWAPPINESS, this.mDefaultSwappiness);
++    }
++
+     private void applySwappinessTuning() {
+         if (!this.mEnableTuneSwappiness) {
+             return;
+         }
+ 
+-        int targetSwappiness = this.mAppSwappinessMap.getOrDefault(this.mCurForegroundPackage, this.mDefaultSwappiness);
++        int targetSwappiness = this.mAppSwappinessMap.getOrDefault(this.mCurForegroundPackage, defaultSwappiness());
+         if (targetSwappiness != this.mCurSwappiness) {
+             SystemProperties.set(PROP_SWAPPINESS, Integer.toString(targetSwappiness));
+             this.mCurSwappiness = targetSwappiness;
+@@ -1179,8 +1185,8 @@ public class AxMemoryManager implements IAxMemoryManager {
+             this.mIsHighPressureScene = false;
+             this.mActiveGamePackage = "";
+             if (this.mEnableTuneSwappiness) {
+-                SystemProperties.set(PROP_SWAPPINESS, Integer.toString(this.mDefaultSwappiness));
+-                this.mCurSwappiness = this.mDefaultSwappiness;
++                SystemProperties.set(PROP_SWAPPINESS, Integer.toString(defaultSwappiness()));
++                this.mCurSwappiness = defaultSwappiness();
+             }
+             setExtraFreeFactor(EXTRA_FREE_FACTOR_DEFAULT);
+             ProcessList.setCameraTop(0);
