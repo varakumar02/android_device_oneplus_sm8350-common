@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..d395c4f2baec586ed2f2bed33918443d466b38d0 100644
+index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..5c68dcf62219f8ba9f90cf03180b692fa4d1a8ee 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -45,6 +45,7 @@
@@ -10,10 +10,18 @@ index 64ae8a4c3932166b6e84ef4c243f6f68358679ae..d395c4f2baec586ed2f2bed33918443d
                  <action android:name="com.android.axion.axionparts.action.RAM_PLUS" />
                  <action android:name="com.android.axion.axionparts.ACTION_APP_OPTIMIZATION" />
                  <action android:name="com.android.axion.axionparts.action.DEVICE_EXTRAS" />
-@@ -64,6 +65,17 @@
+@@ -64,6 +65,25 @@
              </intent-filter>
          </provider>
          
++        <receiver
++            android:name=".KernelNoticeReceiver"
++            android:exported="false">
++            <intent-filter>
++                <action android:name="com.android.axion.axionparts.action.KERNEL_TURNED_OFF" />
++            </intent-filter>
++        </receiver>
++
 +        <service
 +            android:name=".tiles.KernelProfileTileService"
 +            android:exported="true"
@@ -135,10 +143,10 @@ index 0000000000000000000000000000000000000000..f562b68b50be6457d04a33cbc9383105
 +        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
 +</vector>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..fa9cbca3ea9c5113e4932bdb77bb6f49ed0d0db7 100644
+index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..dcdff25b88bbfcd9d9953ab8220837e5766afd0e 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,46 @@
+@@ -399,7 +399,50 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
@@ -163,6 +171,10 @@ index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..fa9cbca3ea9c5113e4932bdb77bb6f49
 +    <string name="kernel_governor_ondemand">Jumps to the highest speed when busy</string>
 +    <string name="kernel_governor_load">Follows how busy the cores are</string>
 +    <string name="kernel_battery_saver_summary">Battery Saver is on. This profile is paused or limited until you turn it off.</string>
++    <string name="kernel_off_title">Kernel settings are turned off</string>
++    <string name="kernel_off_summary">The phone failed to start twice, so it now uses the normal setup of this device. Your settings are kept.</string>
++    <string name="kernel_off_undo">Turn on again</string>
++    <string name="kernel_off_undo_summary">Uses your saved settings. Reset to defaults instead if you are not sure.</string>
 +    <string name="kernel_storage_network">Storage and network</string>
 +    <string name="kernel_io_scheduler">I/O scheduler</string>
 +    <string name="kernel_tcp_congestion">TCP congestion control</string>
@@ -186,7 +198,7 @@ index 2f022a5d5b50254c595fa55fdb0aea8111841cc6..fa9cbca3ea9c5113e4932bdb77bb6f49
      <string name="ram_plus">RAM Plus</string>
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
-@@ -456,6 +495,7 @@
+@@ -456,6 +499,7 @@
      <string name="mhz_format">%1$d MHz</string>
      
      <!-- Quick Settings Tile -->
@@ -242,9 +254,88 @@ index 804859c2d061c276df6e4c1f655f940eb739f8d0..c17bd721de53e76384eaf3ec9e1498e5
              else -> null
          }
  
+diff --git a/src/com/android/axion/axionparts/KernelNoticeReceiver.kt b/src/com/android/axion/axionparts/KernelNoticeReceiver.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fac337384647e6bfaca5008bd4ecdd7369cdc617
+--- /dev/null
++++ b/src/com/android/axion/axionparts/KernelNoticeReceiver.kt
+@@ -0,0 +1,73 @@
++/*
++ * Copyright 2025-2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.axion.axionparts
++
++import android.app.Notification
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import com.android.axion.axionparts.ui.screens.kernel.profileIcon
++import com.android.internal.kernel.AxKernelManager
++
++/** Shows what the Kernel Manager service has to tell. */
++class KernelNoticeReceiver : BroadcastReceiver() {
++    override fun onReceive(context: Context, intent: Intent) {
++        when (intent.action) {
++            AxKernelManager.ACTION_TURNED_OFF ->
++                show(context, ID_OFF, R.string.kernel_off_title, R.string.kernel_off_summary)
++        }
++    }
++
++    private fun show(context: Context, id: Int, title: Int, text: Int) {
++        val manager = context.getSystemService(NotificationManager::class.java) ?: return
++        manager.createNotificationChannel(
++            NotificationChannel(
++                CHANNEL,
++                context.getString(R.string.kernel_manager),
++                NotificationManager.IMPORTANCE_DEFAULT,
++            )
++        )
++        val open =
++            PendingIntent.getActivity(
++                context,
++                0,
++                Intent("com.android.axion.axionparts.action.KERNEL_MANAGER")
++                    .setPackage(context.packageName),
++                PendingIntent.FLAG_IMMUTABLE,
++            )
++        manager.notify(
++            id,
++            Notification.Builder(context, CHANNEL)
++                .setSmallIcon(profileIcon(AxKernelManager.PROFILE_PERFORMANCE))
++                .setContentTitle(context.getString(title))
++                .setContentText(context.getString(text))
++                .setStyle(Notification.BigTextStyle().bigText(context.getString(text)))
++                .setContentIntent(open)
++                .setOnlyAlertOnce(true)
++                .setAutoCancel(true)
++                .build(),
++        )
++    }
++
++    private companion object {
++        const val CHANNEL = "kernel_manager"
++        const val ID_OFF = 4702
++    }
++}
 diff --git a/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..eafb8f674a562a04b848cd15cf8d39ae0cc81556
+index 0000000000000000000000000000000000000000..39accdfae37012510d9c2436a384592d0fbaafeb
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
 @@ -0,0 +1,102 @@
@@ -318,7 +409,7 @@ index 0000000000000000000000000000000000000000..eafb8f674a562a04b848cd15cf8d39ae
 +        // The tile may be unbound right after the tap, and a tap can come before the first refresh
 +        scope.launch(NonCancellable) {
 +            state.refresh()
-+            if (state.hasProfiles) {
++            if (state.hasProfiles && !state.off) {
 +                val profiles = PROFILES + AxKernelManager.PROFILE_CUSTOM
 +                val next = profiles[(profiles.indexOf(state.profile) + 1) % profiles.size]
 +                state.save(AxKernelManager.SETTING_PROFILE, next)
@@ -364,10 +455,10 @@ index 5981258a3950fca9ae601d31d891cadad658e48c..5a15c9a382912286e5e6b5960411fc82
  
  private fun Int.coerceFrequencyValue(
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146deff61cab7 100644
+index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..19476127c8fab56c62549863c54452556f220dc9 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-@@ -16,480 +16,280 @@
+@@ -16,480 +16,299 @@
  
  package com.android.axion.axionparts.ui.screens
  
@@ -555,21 +646,16 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -            (0 until clusterCount).map { index ->
 -                flow.getString(clusterFreqsKey(index)).toFrequencyList()
 +private fun MainPage(state: KernelManagerState, onOpen: (Page) -> Unit) {
-+    if (state.hasProfiles) {
-+        val chosen = state.profile
-+        val profiles = PROFILES + AxKernelManager.PROFILE_CUSTOM
++    if (state.off) {
 +        PreferenceGroup {
 +            item {
-+                DropdownPreference(
-+                    title = stringResource(R.string.kernel_power_profile),
-+                    options = namedProfiles(profiles),
-+                    value = chosen,
-+                    onValueChange = { state.save(AxKernelManager.SETTING_PROFILE, it) },
-+                    icon = ImageVector.vectorResource(profileIcon(chosen)),
-+                    optionSummaries = profiles.associateWith { stringResource(profileSummary(it)) },
++                ClickablePreference(
++                    title = stringResource(R.string.kernel_off_title),
++                    summary = stringResource(R.string.kernel_off_summary),
++                    onClick = {},
 +                )
              }
-         }
+-        }
 -    val clusterAvailableFreqs =
 -        if (clusterCount > 0) dynamicAvailableFreqs else legacyAvailableFreqs
 -    val resolvedClusterCount = if (clusterCount > 0) clusterCount else legacyAvailableFreqs.size
@@ -577,16 +663,7 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -    val littleClusterName = stringResource(R.string.little_cluster)
 -    val bigClusterName = stringResource(R.string.big_cluster)
 -    val primeClusterName = stringResource(R.string.prime_cluster)
-+        Text(
-+            text = stringResource(state.pausedSummary ?: profileSummary(chosen)),
-+            style = MaterialTheme.typography.bodyMedium,
-+            color = MaterialTheme.colorScheme.onSurfaceVariant,
-+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-+        )
-+        Spacer(Modifier.height(4.dp))
-+        if (chosen == AxKernelManager.PROFILE_CUSTOM) CustomProfile(state)
-+    }
- 
+-
 -    val settingsClusters =
 -        (0 until resolvedClusterCount).map { index ->
 -            val role = clusterRole(index, resolvedClusterCount)
@@ -609,17 +686,7 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                minFreqKey = minFreqKey(index, resolvedClusterCount),
 -                maxFreqKey = maxFreqKey(index, resolvedClusterCount),
 -            )
-+    var confirmReset by remember { mutableStateOf(false) }
-+    PreferenceGroup {
-+        if (state.hasProfiles) {
-+            item {
-+                ClickablePreference(
-+                    title = stringResource(R.string.kernel_app_profiles),
-+                    summary = stringResource(R.string.kernel_app_profiles_summary),
-+                    onClick = { onOpen(Page.APP_PROFILES) },
-+                )
-+            }
-         }
+-        }
 -    val kernelClusters = kernelControls.toCpuClusters()
 -    val clusters = kernelClusters.takeIf { it.isNotEmpty() } ?: settingsClusters
 -    val gpuMinControl =
@@ -639,12 +706,11 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                    cluster = cluster,
 -                    kernelManager = kernelManager,
 -                    onKernelControlsChanged = refreshKernelControls,
-+        if (state.hasAdvanced) {
 +            item {
 +                ClickablePreference(
-+                    title = stringResource(R.string.kernel_advanced),
-+                    summary = stringResource(R.string.kernel_advanced_summary),
-+                    onClick = { onOpen(Page.ADVANCED) },
++                    title = stringResource(R.string.kernel_off_undo),
++                    summary = stringResource(R.string.kernel_off_undo_summary),
++                    onClick = { state.save(AxKernelManager.SETTING_OFF, null) },
                  )
 -                Spacer(modifier = Modifier.height(16.dp))
              }
@@ -656,45 +722,17 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                maxControl = gpuMaxControl,
 -                kernelManager = kernelManager,
 -                onKernelControlsChanged = refreshKernelControls,
-+        item {
-+            ClickablePreference(
-+                title = stringResource(R.string.kernel_reset),
-+                summary = stringResource(R.string.kernel_reset_summary),
-+                onClick = { confirmReset = true },
-             )
+-            )
 -            Spacer(modifier = Modifier.height(16.dp))
-         }
+-        }
 -
 -        Spacer(modifier = Modifier.height(16.dp))
 -        Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-+    }
-+    if (confirmReset) {
-+        AlertDialog(
-+            onDismissRequest = { confirmReset = false },
-+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-+            title = { Text(stringResource(R.string.kernel_reset)) },
-+            text = { Text(stringResource(R.string.kernel_reset_summary)) },
-+            confirmButton = {
-+                TextButton(
-+                    onClick = {
-+                        state.resetAll()
-+                        confirmReset = false
-+                    }
-+                ) {
-+                    Text(stringResource(R.string.kernel_reset_confirm))
-+                }
-+            },
-+            dismissButton = {
-+                TextButton(onClick = { confirmReset = false }) {
-+                    Text(stringResource(android.R.string.cancel))
-+                }
-+            },
-+        )
++        Spacer(Modifier.height(16.dp))
      }
- }
- 
-+/** What has nothing to do with the profile. A kernel without one of these leaves it out. */
- @Composable
+-}
+-
+-@Composable
 -private fun ClusterGroup(
 -    cluster: ClusterConfig,
 -    kernelManager: AxKernelManager,
@@ -716,20 +754,30 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -            secureFlow.putInt(cluster.minFreqKey, currentMaxFreq)
 -            AxKernelManager.setControlValue(cluster.minControl.id, currentMaxFreq)
 -            onKernelControlsChanged()
-+private fun AdvancedPage(state: KernelManagerState) {
-+    val scheduler = state.control(AxKernelControl.TYPE_IO_SCHEDULER)
-+    val congestion = state.control(AxKernelControl.TYPE_TCP_CONGESTION)
-+    if (scheduler != null || congestion != null) {
-+        val schedulerTitle = stringResource(R.string.kernel_io_scheduler)
-+        val congestionTitle = stringResource(R.string.kernel_tcp_congestion)
-+        PreferenceGroup(title = stringResource(R.string.kernel_storage_network)) {
-+            scheduler?.let { choice(state, it, schedulerTitle) }
-+            congestion?.let { choice(state, it, congestionTitle) }
++    if (state.hasProfiles && !state.off) {
++        val chosen = state.profile
++        val profiles = PROFILES + AxKernelManager.PROFILE_CUSTOM
++        PreferenceGroup {
++            item {
++                DropdownPreference(
++                    title = stringResource(R.string.kernel_power_profile),
++                    options = namedProfiles(profiles),
++                    value = chosen,
++                    onValueChange = { state.save(AxKernelManager.SETTING_PROFILE, it) },
++                    icon = ImageVector.vectorResource(profileIcon(chosen)),
++                    optionSummaries = profiles.associateWith { stringResource(profileSummary(it)) },
++                )
++            }
          }
-+        Spacer(Modifier.height(16.dp))
++        Text(
++            text = stringResource(state.pausedSummary ?: profileSummary(chosen)),
++            style = MaterialTheme.typography.bodyMedium,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
++        )
++        Spacer(Modifier.height(4.dp))
++        if (chosen == AxKernelManager.PROFILE_CUSTOM) CustomProfile(state)
      }
-+    Memory(state)
-+}
  
 -    val effectiveMaxForMin = maxOf(currentMinFreq, currentMaxFreq)
 -    val effectiveMinForMax = minOf(currentMinFreq, currentMaxFreq)
@@ -750,25 +798,7 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                        }
 -                    },
 -            )
-+/** zram, when the device uses it. */
-+@Composable
-+private fun Memory(state: KernelManagerState) {
-+    val algorithm = state.control(AxKernelControl.TYPE_ZRAM_ALGORITHM)
-+    val size = state.control(AxKernelControl.TYPE_ZRAM_SIZE)
-+    val swappiness = state.control(AxKernelControl.TYPE_SWAPPINESS)
-+    if (algorithm == null && size == null && swappiness == null) return
-+    val algorithmTitle = stringResource(R.string.kernel_zram_algorithm)
-+    val sizeTitle = stringResource(R.string.kernel_zram_size)
-+    val sizeOptions =
-+        size?.valueLabels?.map { mb ->
-+            val label =
-+                if (mb.toInt() % 1024 == 0) {
-+                    stringResource(R.string.kernel_size_gb, mb.toInt() / 1024)
-+                } else {
-+                    stringResource(R.string.kernel_size_mb, mb.toInt())
-+                }
-+            mb to if (mb == size.defaultText) stringResource(R.string.kernel_value_default, label) else label
-         }
+-        }
 -        item {
 -            KernelFrequencyPreference(
 -                settingKey = cluster.maxFreqKey,
@@ -784,29 +814,39 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                        }
 -                    },
 -            )
-+    val swappinessTitle = stringResource(R.string.kernel_swappiness)
-+    var confirmRestart by remember { mutableStateOf(false) }
-+    PreferenceGroup(title = stringResource(R.string.kernel_memory)) {
-+        algorithm?.let { choice(state, it, algorithmTitle, value = state.wanted(it)) }
-+        size?.let {
-+            choice(state, it, sizeTitle, value = state.wanted(it), options = sizeOptions)
++    var confirmReset by remember { mutableStateOf(false) }
++    PreferenceGroup {
++        if (state.hasProfiles && !state.off) {
++            item {
++                ClickablePreference(
++                    title = stringResource(R.string.kernel_app_profiles),
++                    summary = stringResource(R.string.kernel_app_profiles_summary),
++                    onClick = { onOpen(Page.APP_PROFILES) },
++                )
++            }
          }
 -        val governorControl = cluster.governorControl
 -        if (governorControl != null) {
-+        swappiness?.let { choice(state, it, swappinessTitle) }
-+        if (state.restartNeeded) {
++        if (state.hasAdvanced && !state.off) {
              item {
 -                GovernorPreference(
 -                    control = governorControl,
 -                    kernelManager = kernelManager,
 -                    onKernelControlsChanged = onKernelControlsChanged,
 +                ClickablePreference(
-+                    title = stringResource(R.string.ram_plus_restart_now),
-+                    summary = stringResource(R.string.kernel_zram_restart_summary),
-+                    onClick = { confirmRestart = true },
++                    title = stringResource(R.string.kernel_advanced),
++                    summary = stringResource(R.string.kernel_advanced_summary),
++                    onClick = { onOpen(Page.ADVANCED) },
                  )
              }
          }
++        item {
++            ClickablePreference(
++                title = stringResource(R.string.kernel_reset),
++                summary = stringResource(R.string.kernel_reset_summary),
++                onClick = { confirmReset = true },
++            )
++        }
      }
 -}
 -
@@ -849,24 +889,25 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                )
 -                secureFlow.putInt(settingKey, clamped)
 -                onCommit?.invoke(clamped)
-+    Spacer(Modifier.height(16.dp))
-+    if (confirmRestart) {
-+        val context = LocalContext.current
++    if (confirmReset) {
 +        AlertDialog(
-+            onDismissRequest = { confirmRestart = false },
++            onDismissRequest = { confirmReset = false },
 +            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-+            title = { Text(stringResource(R.string.ram_plus_restart_title)) },
-+            text = { Text(stringResource(R.string.kernel_zram_restart_summary)) },
++            title = { Text(stringResource(R.string.kernel_reset)) },
++            text = { Text(stringResource(R.string.kernel_reset_summary)) },
 +            confirmButton = {
 +                TextButton(
-+                    onClick = { context.getSystemService(PowerManager::class.java)?.reboot(null) }
++                    onClick = {
++                        state.resetAll()
++                        confirmReset = false
++                    }
 +                ) {
-+                    Text(stringResource(R.string.ram_plus_restart_now))
++                    Text(stringResource(R.string.kernel_reset_confirm))
 +                }
 +            },
 +            dismissButton = {
-+                TextButton(onClick = { confirmRestart = false }) {
-+                    Text(stringResource(R.string.ram_plus_restart_later))
++                TextButton(onClick = { confirmReset = false }) {
++                    Text(stringResource(android.R.string.cancel))
 +                }
              },
          )
@@ -963,10 +1004,25 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -) {
 -    if (AxKernelManager.setControlValue(control.id, value)) {
 -        onKernelControlsChanged()
--    }
--}
--
--@Composable
++/** What has nothing to do with the profile. A kernel without one of these leaves it out. */
++@Composable
++private fun AdvancedPage(state: KernelManagerState) {
++    val scheduler = state.control(AxKernelControl.TYPE_IO_SCHEDULER)
++    val congestion = state.control(AxKernelControl.TYPE_TCP_CONGESTION)
++    if (scheduler != null || congestion != null) {
++        val schedulerTitle = stringResource(R.string.kernel_io_scheduler)
++        val congestionTitle = stringResource(R.string.kernel_tcp_congestion)
++        PreferenceGroup(title = stringResource(R.string.kernel_storage_network)) {
++            scheduler?.let { choice(state, it, schedulerTitle) }
++            congestion?.let { choice(state, it, congestionTitle) }
++        }
++        Spacer(Modifier.height(16.dp))
+     }
++    Memory(state)
+ }
+ 
++/** zram, when the device uses it. */
+ @Composable
 -private fun GpuGroup(
 -    minControl: AxKernelControl,
 -    maxControl: AxKernelControl,
@@ -985,7 +1041,23 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -            secureFlow.putInt(minControl.id, currentMaxFreq)
 -            AxKernelManager.setControlValue(minControl.id, currentMaxFreq)
 -            onKernelControlsChanged()
--        }
++private fun Memory(state: KernelManagerState) {
++    val algorithm = state.control(AxKernelControl.TYPE_ZRAM_ALGORITHM)
++    val size = state.control(AxKernelControl.TYPE_ZRAM_SIZE)
++    val swappiness = state.control(AxKernelControl.TYPE_SWAPPINESS)
++    if (algorithm == null && size == null && swappiness == null) return
++    val algorithmTitle = stringResource(R.string.kernel_zram_algorithm)
++    val sizeTitle = stringResource(R.string.kernel_zram_size)
++    val sizeOptions =
++        size?.valueLabels?.map { mb ->
++            val label =
++                if (mb.toInt() % 1024 == 0) {
++                    stringResource(R.string.kernel_size_gb, mb.toInt() / 1024)
++                } else {
++                    stringResource(R.string.kernel_size_mb, mb.toInt())
++                }
++            mb to if (mb == size.defaultText) stringResource(R.string.kernel_value_default, label) else label
+         }
 -    }
 -
 -    val effectiveMaxForMin = maxOf(currentMinFreq, currentMaxFreq)
@@ -1002,7 +1074,13 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                maxSelectableFreq = effectiveMaxForMin,
 -                onCommit = { setKernelControl(kernelManager, minControl, it, onKernelControlsChanged) },
 -            )
--        }
++    val swappinessTitle = stringResource(R.string.kernel_swappiness)
++    var confirmRestart by remember { mutableStateOf(false) }
++    PreferenceGroup(title = stringResource(R.string.kernel_memory)) {
++        algorithm?.let { choice(state, it, algorithmTitle, value = state.wanted(it)) }
++        size?.let {
++            choice(state, it, sizeTitle, value = state.wanted(it), options = sizeOptions)
+         }
 -        item {
 -            KernelFrequencyPreference(
 -                settingKey = maxControl.id,
@@ -1013,10 +1091,41 @@ index 4edd7a7ffe9e381a942737dcfb7e2d737d132c74..57c856f239ceab02ecea0a747a6146de
 -                minSelectableFreq = effectiveMinForMax,
 -                onCommit = { setKernelControl(kernelManager, maxControl, it, onKernelControlsChanged) },
 -            )
--        }
--    }
--}
--
++        swappiness?.let { choice(state, it, swappinessTitle) }
++        if (state.restartNeeded) {
++            item {
++                ClickablePreference(
++                    title = stringResource(R.string.ram_plus_restart_now),
++                    summary = stringResource(R.string.kernel_zram_restart_summary),
++                    onClick = { confirmRestart = true },
++                )
++            }
+         }
+     }
++    Spacer(Modifier.height(16.dp))
++    if (confirmRestart) {
++        val context = LocalContext.current
++        AlertDialog(
++            onDismissRequest = { confirmRestart = false },
++            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++            title = { Text(stringResource(R.string.ram_plus_restart_title)) },
++            text = { Text(stringResource(R.string.kernel_zram_restart_summary)) },
++            confirmButton = {
++                TextButton(
++                    onClick = { context.getSystemService(PowerManager::class.java)?.reboot(null) }
++                ) {
++                    Text(stringResource(R.string.ram_plus_restart_now))
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { confirmRestart = false }) {
++                    Text(stringResource(R.string.ram_plus_restart_later))
++                }
++            },
++        )
++    }
+ }
+ 
 -@Composable
 -private fun GovernorPreference(
 +/** A list of names. Picking the default forgets the saved value. */
@@ -1349,10 +1458,10 @@ index 0000000000000000000000000000000000000000..f1f60ec5c672a43808e68622e41d5dfd
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f3ff622dc15a395dfb20d47ed57e3e29bb6aacb
+index 0000000000000000000000000000000000000000..1c6bf683375f3ba8c3a08710739a5f53a841ab71
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelManagerState.kt
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,284 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1457,6 +1566,7 @@ index 0000000000000000000000000000000000000000..1f3ff622dc15a395dfb20d47ed57e3e2
 +     */
 +    val profile: String
 +        get() {
++            if (off) return AxKernelManager.PROFILE_DEFAULT
 +            val chosen = saved[AxKernelManager.SETTING_PROFILE]
 +            val custom =
 +                chosen == null &&
@@ -1477,6 +1587,10 @@ index 0000000000000000000000000000000000000000..1f3ff622dc15a395dfb20d47ed57e3e2
 +                AxKernelManager.PAUSED_BATTERY_SAVER -> R.string.kernel_battery_saver_summary
 +                else -> null
 +            }
++
++    /** The service does not use what is saved, because the phone failed to start with it. */
++    val off: Boolean
++        get() = saved[AxKernelManager.SETTING_OFF] == "1"
 +
 +    /** Profile per package: what the user made of it, or the list of the device. */
 +    val appProfiles: Map<String, String>
@@ -1595,6 +1709,7 @@ index 0000000000000000000000000000000000000000..1f3ff622dc15a395dfb20d47ed57e3e2
 +                AxKernelManager.SETTING_CPU_LIMITS,
 +                AxKernelManager.SETTING_GPU_LIMITS,
 +                AxKernelManager.SETTING_APP_PROFILES,
++                AxKernelManager.SETTING_OFF,
 +            )
 +        val WRITTEN_BY_SERVICE =
 +            listOf(
