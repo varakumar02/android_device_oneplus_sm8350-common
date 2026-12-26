@@ -349,10 +349,10 @@ index 5be81e92c8e58e075f69b109e62d30567ece14e6..aafe8af440ae5d111feca3052e041db9
                  + ", labels=" + Arrays.toString(mValueLabels)
                  + '}';
 diff --git a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
-index a61c3b9515089a0d81be367f7175b1d197a29dac..358c2f1d81a997e21eec3bc9ac854ec3f4812ceb 100644
+index a61c3b9515089a0d81be367f7175b1d197a29dac..59d363bbfc688cedefc74b3c44e2f0c967450e8d 100644
 --- a/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
 +++ b/ax_km_common/src/com/android/internal/kernel/AxKernelManager.java
-@@ -24,6 +24,33 @@ import java.util.Objects;
+@@ -24,6 +24,42 @@ import java.util.Objects;
  /** @hide */
  public final class AxKernelManager {
  
@@ -374,6 +374,15 @@ index a61c3b9515089a0d81be367f7175b1d197a29dac..358c2f1d81a997e21eec3bc9ac854ec3
 +    public static final String SETTING_PAUSED = "ax_km_paused";
 +    public static final String PAUSED_BATTERY_SAVER = "battery_saver";
 +
++    /**
++     * 1: nothing that is saved is applied, because the device failed to start with it. Written by
++     * the service; the user sets it back.
++     */
++    public static final String SETTING_OFF = "ax_km_off";
++
++    /** Sent to Axion Parts after a start for which the service set {@link #SETTING_OFF}. */
++    public static final String ACTION_TURNED_OFF =
++            "com.android.axion.axionparts.action.KERNEL_TURNED_OFF";
 +    /** The device as it starts, nothing is changed. */
 +    public static final String PROFILE_DEFAULT = "default";
 +    /** Lower top speed for the fast clusters and the GPU. */
@@ -537,6 +546,60 @@ index 0000000000000000000000000000000000000000..4cb09188c8e9b90aacc27ef4a926ce27
 +            }
 +        }
 +        return null;
++    }
++}
+diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelBootGuard.java b/ax_km_server/src/com/android/server/kernel/AxKernelBootGuard.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a84bd9a7ba32b6ae4b118f46d6a477ac0fe61240
+--- /dev/null
++++ b/ax_km_server/src/com/android/server/kernel/AxKernelBootGuard.java
+@@ -0,0 +1,48 @@
++/*
++ * Copyright (C) 2026 AxionOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
++ * except in compliance with the License. You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software distributed under the
++ * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ */
++
++package com.android.server.kernel;
++
++import android.os.SystemProperties;
++
++/** Counts the boots that did not end well, to find out that a saved setting breaks the device. */
++final class AxKernelBootGuard {
++    /** How long a device has to run for its boot to count as a good one. */
++    static final long GOOD_MS = 120_000;
++    private static final int MAX_FAILED = 2;
++    private static final String PROP_FAILED = "persist.sys.ax_km.failed_boots";
++    // Gone after a reboot, but not when only the framework restarts
++    private static final String PROP_COUNTED = "sys.ax_km.boot_counted";
++
++    private AxKernelBootGuard() {
++    }
++
++    /**
++     * To be called before anything is applied. This boot counts as failed until {@link #onGood}.
++     * Returns whether the last ones failed, so nothing should be applied.
++     */
++    static boolean onBoot() {
++        if (SystemProperties.getBoolean(PROP_COUNTED, false)) return false;
++        SystemProperties.set(PROP_COUNTED, "1");
++        int failed = SystemProperties.getInt(PROP_FAILED, 0);
++        boolean tooMany = failed >= MAX_FAILED;
++        SystemProperties.set(PROP_FAILED, Integer.toString(tooMany ? 1 : failed + 1));
++        return tooMany;
++    }
++
++    /** The device ran long enough, or is shut down properly. */
++    static void onGood() {
++        SystemProperties.set(PROP_FAILED, "0");
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
@@ -1061,7 +1124,7 @@ index 0000000000000000000000000000000000000000..731515fd0ce57924d563ace683feee17
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
-index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1c3e3f5b8 100644
+index 69c8a811f5317a30681101e634b2a2593f97fcd5..b74f37edcd76649bb9b99c5f9675beb20bfc0544 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelManagerService.java
 @@ -14,21 +14,26 @@
@@ -1100,7 +1163,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
  
  public final class AxKernelManagerService {
      private static final String TAG = "AxKernelManager";
-@@ -56,17 +62,29 @@ public final class AxKernelManagerService {
+@@ -56,17 +62,33 @@ public final class AxKernelManagerService {
      private static final int INDEX_SMALL_CLUSTER = 0;
      private static final int INDEX_BIG_CLUSTER = 1;
      private static final String EMPTY_STRING = "";
@@ -1111,6 +1174,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +    private static final String PROP_FIRST_VALUE = "sys.ax_km.first.";
 +    private static final String PROP_BOOT_DONE = "sys.ax_km.boot_done";
 +    private static final long BOOT_SCRIPTS_MS = 10_000;
++    private static final String PARTS_PACKAGE = "com.android.axion.axionparts";
  
      private static volatile AxKernelManagerService sInstance;
  
@@ -1128,12 +1192,15 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +    private final Context mContext;
 +    private final AxKernelAppProfiles mAppProfiles;
 +    private volatile boolean mBatterySaver;
++    // Broadcasts to an app are not possible before that
++    private boolean mBootCompleted;
++    private boolean mTellTurnedOff;
 +    // PAUSED_*, or null
 +    private String mPaused;
  
      public static synchronized AxKernelManagerService getInstance(Context context) {
          if (sInstance == null) {
-@@ -80,20 +98,107 @@ public final class AxKernelManagerService {
+@@ -80,20 +102,152 @@ public final class AxKernelManagerService {
      }
  
      public AxKernelManagerService(Context context) {
@@ -1149,6 +1216,14 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
      public void systemReady() {
          refreshControls();
 -        applyPersistedValues();
++        if (AxKernelBootGuard.onBoot()) turnOff();
++        mHandler.postDelayed(AxKernelBootGuard::onGood, AxKernelBootGuard.GOOD_MS);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                AxKernelBootGuard.onGood();
++            }
++        }, new IntentFilter(Intent.ACTION_SHUTDOWN), null, mHandler);
 +        mResolver.registerContentObserver(Settings.Secure.CONTENT_URI, true,
 +                new SettingsObserver(mHandler), UserHandle.USER_ALL);
 +        mContext.registerReceiver(new BroadcastReceiver() {
@@ -1177,6 +1252,35 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +        }
 +    }
 +
++    /** Keeps what is saved, but stops using it. Without anything saved it cannot be our fault. */
++    private void turnOff() {
++        synchronized (mLock) {
++            if (isOff() || !hasSavedLocked()) return;
++            Slog.w(TAG, "The device failed to start twice, the saved settings are not used");
++            Settings.Secure.putIntForUser(mResolver, AxKernelManager.SETTING_OFF, 1,
++                    UserHandle.USER_CURRENT);
++            mTellTurnedOff = true;
++        }
++    }
++
++    private boolean isOff() {
++        return Settings.Secure.getIntForUser(mResolver, AxKernelManager.SETTING_OFF, 0,
++                UserHandle.USER_CURRENT) == 1;
++    }
++
++    private boolean hasSavedLocked() {
++        String profile = getSaved(AxKernelManager.SETTING_PROFILE);
++        if (profile != null && !AxKernelManager.PROFILE_DEFAULT.equals(profile)) return true;
++        if (!TextUtils.isEmpty(getSaved(AxKernelManager.SETTING_APP_PROFILES))) return true;
++        for (String id : mControls.keySet()) {
++            if (getSaved(id) != null) return true;
++        }
++        // zram controls may not be there yet
++        return getSaved(AxKernelConfigLoader.ID_ZRAM_ALGORITHM) != null
++                || getSaved(AxKernelConfigLoader.ID_ZRAM_SIZE) != null
++                || getSaved(AxKernelConfigLoader.ID_SWAPPINESS) != null;
++    }
++
 +    private String getSaved(String key) {
 +        return Settings.Secure.getStringForUser(mResolver, key, UserHandle.USER_CURRENT);
 +    }
@@ -1192,6 +1296,12 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +    private void publishPaused(String reason) {
 +        Settings.Secure.putStringForUser(mResolver, AxKernelManager.SETTING_PAUSED, reason,
 +                UserHandle.USER_CURRENT);
++    }
++
++    private void tellParts(Intent intent) {
++        if (!mBootCompleted) return;
++        mContext.sendBroadcastAsUser(intent.setPackage(PARTS_PACKAGE)
++                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND), UserHandle.CURRENT);
 +    }
 +
 +    /**
@@ -1229,6 +1339,8 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
              }
 +            SystemProperties.set(PROP_BOOT_DONE, "1");
 +        }
++        mBootCompleted = true;
++        if (mTellTurnedOff) tellParts(new Intent(AxKernelManager.ACTION_TURNED_OFF));
 +        applyAll();
 +    }
 +
@@ -1244,7 +1356,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
          }
      }
  
-@@ -114,7 +219,8 @@ public final class AxKernelManagerService {
+@@ -114,7 +268,8 @@ public final class AxKernelManagerService {
              synchronized (mLock) {
                  KernelControlNode control = mControls.get(id);
                  if (control == null) return false;
@@ -1254,7 +1366,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
                  return true;
              }
          } finally {
-@@ -131,63 +237,155 @@ public final class AxKernelManagerService {
+@@ -131,63 +286,156 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -1318,8 +1430,9 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 -                    notifyPowerManager(minNode, adjustedMin, adjustedMin != minNode.defaultValue);
 +    /** Brings every node to what the settings say. */
 +    private void applyAllLocked() {
-+        String chosen = AxKernelProfiles.resolve(mAppProfiles.current(),
-+                getSaved(AxKernelManager.SETTING_PROFILE));
++        boolean off = isOff();
++        String chosen = off ? AxKernelManager.PROFILE_DEFAULT : AxKernelProfiles.resolve(
++                mAppProfiles.current(), getSaved(AxKernelManager.SETTING_PROFILE));
 +        String saver = mBatterySaver ? mProfiles.batterySaver : null;
 +        String profile = AxKernelProfiles.withBatterySaver(chosen, saver);
 +        boolean paused = !profile.equals(chosen);
@@ -1331,9 +1444,9 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +                paused |= applyLimitsLocked(control, findCompanionNodeLocked(control,
 +                        companionType(control.type)), profile, raise);
 +            } else if (control.isBootOnly()) {
-+                keepForBoot(control);
++                keepForBoot(control, off);
 +            } else if (control.isNamed()) {
-+                int value = control.getSavedValue(mResolver);
++                int value = off ? control.defaultValue : control.getSavedValue(mResolver);
 +                if (control.type == AxKernelControl.TYPE_CPU_GOVERNOR
 +                        && value != control.defaultValue) {
 +                    String governor = control.toFileValue(value);
@@ -1367,8 +1480,8 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
 +    }
 +
 +    /** ax_zram_setup cannot read the settings, so what is saved is passed on in properties. */
-+    private void keepForBoot(KernelControlNode control) {
-+        String saved = getSaved(control.id);
++    private void keepForBoot(KernelControlNode control, boolean off) {
++        String saved = off ? null : getSaved(control.id);
 +        String value = saved != null && control.valueOf(saved) >= 0 ? saved
 +                : control.configDefault ? control.toFileValue(control.defaultValue) : EMPTY_STRING;
 +        String property = PROP_NEXT_BOOT + control.id.substring(SETTING_PREFIX.length());
@@ -1454,7 +1567,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
                      && TextUtils.equals(other.group, control.group)) {
                  return other;
              }
-@@ -209,40 +407,18 @@ public final class AxKernelManagerService {
+@@ -209,40 +457,18 @@ public final class AxKernelManagerService {
      private void refreshControlsLocked() {
          ArrayList<KernelControlNode> controls = new ArrayList<>();
          AxKernelMetricsReader.Config metricsConfig = new AxKernelMetricsReader.Config();
@@ -1498,7 +1611,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
      private void notifyPowerManager(KernelControlNode control, int value, boolean isOverride) {
          if (control == null || TextUtils.isEmpty(control.path)) return;
          PowerManagerInternal pmi = LocalServices.getService(PowerManagerInternal.class);
-@@ -282,12 +458,6 @@ public final class AxKernelManagerService {
+@@ -282,12 +508,6 @@ public final class AxKernelManagerService {
          }
      }
  
@@ -1511,7 +1624,7 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..53b0c5de7a1254f3cb7ad643efbb1ae1
      private ArrayList<KernelControlNode> getControlsList() {
          long token = Binder.clearCallingIdentity();
          try {
-@@ -374,16 +544,11 @@ public final class AxKernelManagerService {
+@@ -374,16 +594,11 @@ public final class AxKernelManagerService {
  
          @Override
          public void onChange(boolean selfChange, Uri uri) {
