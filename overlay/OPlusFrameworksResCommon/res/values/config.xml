@@ -125,23 +125,24 @@
     </array>
 
     <!-- High-light ambient bias tables for DisplayWhiteBalanceController. AOSP ships them empty,
-         which makes the controller fail to build both splines at every boot. A zero bias keeps
-         the high-light color temperature from being applied, the same as without the tables. -->
+         which makes the controller fail to build both splines at every boot. The bias must begin
+         at 0.0 and end at 1.0, so the range is above any real light level: the high-light color
+         temperature is never applied, the same as without the tables. -->
     <array name="config_displayWhiteBalanceHighLightAmbientBrightnesses">
-        <item>10000.0</item>
-        <item>20000.0</item>
+        <item>1000000.0</item>
+        <item>2000000.0</item>
     </array>
     <array name="config_displayWhiteBalanceHighLightAmbientBiases">
         <item>0.0</item>
-        <item>0.0</item>
+        <item>1.0</item>
     </array>
     <array name="config_displayWhiteBalanceHighLightAmbientBrightnessesStrong">
-        <item>10000.0</item>
-        <item>20000.0</item>
+        <item>1000000.0</item>
+        <item>2000000.0</item>
     </array>
     <array name="config_displayWhiteBalanceHighLightAmbientBiasesStrong">
         <item>0.0</item>
-        <item>0.0</item>
+        <item>1.0</item>
     </array>
 
     <!-- Flag specifying whether WFC over IMS should be available for carrier: independent of
