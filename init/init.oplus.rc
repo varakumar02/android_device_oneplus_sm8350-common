@@ -30,6 +30,9 @@ on early-boot
     write /sys/bus/msm_subsys/devices/subsys10/restart_level RELATED
 
 on boot
+    # Audio
+    chown root audio /sys/kernel/snd_card/card_state
+
     # Display
     chown system system /dev/oplus_display
     chown system system /sys/kernel/oplus_display/aod_light_mode_set
