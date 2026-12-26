@@ -28,112 +28,6 @@ index 64ae8a4..d395c4f 100644
          <service
              android:name=".tiles.PcModeTileService"
              android:exported="true"
-diff --git a/res/drawable/ic_kernel_profile_conservative.xml b/res/drawable/ic_kernel_profile_conservative.xml
-new file mode 100644
-index 0000000..4836ad9
---- /dev/null
-+++ b/res/drawable/ic_kernel_profile_conservative.xml
-@@ -0,0 +1,15 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+     Copyright 2026 AxionOS
-+     SPDX-License-Identifier: Apache-2.0
-+-->
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24"
-+    android:tint="?android:attr/colorControlNormal">
-+    <path
-+        android:fillColor="@android:color/white"
-+        android:pathData="M16,6l2.29,2.29l-4.88,4.88l-4,-4L2,16.59L3.41,18l6,-6l4,4l6.3,-6.29L22,12V6z" />
-+</vector>
-diff --git a/res/drawable/ic_kernel_profile_custom.xml b/res/drawable/ic_kernel_profile_custom.xml
-new file mode 100644
-index 0000000..0785b21
---- /dev/null
-+++ b/res/drawable/ic_kernel_profile_custom.xml
-@@ -0,0 +1,15 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+     Copyright 2026 AxionOS
-+     SPDX-License-Identifier: Apache-2.0
-+-->
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24"
-+    android:tint="?android:attr/colorControlNormal">
-+    <path
-+        android:fillColor="@android:color/white"
-+        android:pathData="M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6H13zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2H21zM15,9h2V7h4V5h-4V3h-2V9z" />
-+</vector>
-diff --git a/res/drawable/ic_kernel_profile_performance.xml b/res/drawable/ic_kernel_profile_performance.xml
-new file mode 100644
-index 0000000..10e7bec
---- /dev/null
-+++ b/res/drawable/ic_kernel_profile_performance.xml
-@@ -0,0 +1,15 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+     Copyright 2026 AxionOS
-+     SPDX-License-Identifier: Apache-2.0
-+-->
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24"
-+    android:tint="?android:attr/colorControlNormal">
-+    <path
-+        android:fillColor="@android:color/white"
-+        android:pathData="M11,21h-1l1,-7H7.5c-0.88,0 -0.33,-0.75 -0.31,-0.78C8.48,10.94 10.42,7.54 13.01,3h1l-1,7h3.51c0.4,0 0.62,0.19 0.4,0.66C12.97,17.55 11,21 11,21z" />
-+</vector>
-diff --git a/res/drawable/ic_kernel_profile_powersave.xml b/res/drawable/ic_kernel_profile_powersave.xml
-new file mode 100644
-index 0000000..737eca0
---- /dev/null
-+++ b/res/drawable/ic_kernel_profile_powersave.xml
-@@ -0,0 +1,16 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+     Copyright 2026 AxionOS
-+     SPDX-License-Identifier: Apache-2.0
-+-->
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24"
-+    android:tint="?android:attr/colorControlNormal">
-+    <path
-+        android:fillType="evenOdd"
-+        android:fillColor="@android:color/white"
-+        android:pathData="M15.67,4H14V2h-4v2H8.33C7.6,4 7,4.6 7,5.33v15.33C7,21.4 7.6,22 8.33,22h7.33c0.74,0 1.34,-0.6 1.34,-1.33V5.33C17,4.6 16.4,4 15.67,4zM15,14h-2v2h-2v-2H9v-2h2v-2h2v2h2V14z" />
-+</vector>
-diff --git a/res/drawable/ic_kernel_profile_schedutil.xml b/res/drawable/ic_kernel_profile_schedutil.xml
-new file mode 100644
-index 0000000..9631e6f
---- /dev/null
-+++ b/res/drawable/ic_kernel_profile_schedutil.xml
-@@ -0,0 +1,15 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+     Copyright 2026 AxionOS
-+     SPDX-License-Identifier: Apache-2.0
-+-->
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24"
-+    android:tint="?android:attr/colorControlNormal">
-+    <path
-+        android:fillColor="@android:color/white"
-+        android:pathData="M19,9l1.25,-2.75L23,5l-2.75,-1.25L19,1l-1.25,2.75L15,5l2.75,1.25L19,9zM11.5,9.5L9,4L6.5,9.5L1,12l5.5,2.5L9,20l2.5,-5.5L17,12L11.5,9.5zM19,15l-1.25,2.75L15,19l2.75,1.25L19,23l1.25,-2.75L23,19l-2.75,-1.25L19,15z" />
-+</vector>
 diff --git a/res/drawable/ic_qs_kernel_profile.xml b/res/drawable/ic_qs_kernel_profile.xml
 new file mode 100644
 index 0000000..f562b68
@@ -156,10 +50,10 @@ index 0000000..f562b68
 +        android:pathData="M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1a10,10 0,0 0,-0.27 -10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49l-8.49,5.66a2,2 0,0 0,0 2.83z" />
 +</vector>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 2f022a5..a8689fd 100644
+index 2f022a5..72d6812 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -399,7 +399,36 @@
+@@ -399,7 +399,42 @@
      <string name="background_manager">Background Manager</string>
      <string name="background_manager_summary">Manage app freezing and background start limits</string>
      <string name="kernel_manager">Kernel Manager</string>
@@ -167,7 +61,13 @@ index 2f022a5..a8689fd 100644
 +    <string name="kernel_manager_summary">Profiles, CPU and GPU limits, storage and network</string>
 +    <string name="kernel_power_profile">Power profile</string>
 +    <string name="kernel_profile_default">Default</string>
++    <string name="kernel_profile_default_summary">As the device starts</string>
++    <string name="kernel_profile_performance_summary">Always the highest speed, uses more battery</string>
++    <string name="kernel_profile_schedutil_summary">Speed follows the load, balanced</string>
++    <string name="kernel_profile_powersave_summary">Always the lowest speed, slow</string>
++    <string name="kernel_profile_conservative_summary">Speeds up step by step</string>
 +    <string name="kernel_profile_custom">Custom</string>
++    <string name="kernel_profile_custom_summary">Pick a governor for each cluster</string>
 +    <string name="kernel_cpu_limits">CPU limits</string>
 +    <string name="kernel_gpu_limits">GPU limits</string>
 +    <string name="kernel_cpu_limits_switch">Custom CPU speed</string>
@@ -197,7 +97,7 @@ index 2f022a5..a8689fd 100644
      <string name="ram_plus">RAM Plus</string>
      <string name="ram_plus_summary">Extend available memory with internal storage</string>
      <string name="ram_plus_configuration">Configuration</string>
-@@ -456,6 +485,7 @@
+@@ -456,6 +491,7 @@
      <string name="mhz_format">%1$d MHz</string>
      
      <!-- Quick Settings Tile -->
@@ -255,10 +155,10 @@ index 804859c..c17bd72 100644
  
 diff --git a/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
 new file mode 100644
-index 0000000..7940e7f
+index 0000000..da10a90
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/tiles/KernelProfileTileService.kt
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -278,7 +178,6 @@ index 0000000..7940e7f
 +package com.android.axion.axionparts.tiles
 +
 +import android.database.ContentObserver
-+import android.graphics.drawable.Icon
 +import android.os.Handler
 +import android.os.Looper
 +import android.provider.Settings
@@ -286,7 +185,6 @@ index 0000000..7940e7f
 +import android.service.quicksettings.TileService
 +import com.android.axion.axionparts.ui.screens.kernel.KernelManagerState
 +import com.android.axion.axionparts.ui.screens.kernel.defaultProfile
-+import com.android.axion.axionparts.ui.screens.kernel.profileIcon
 +import com.android.axion.axionparts.ui.screens.kernel.profileName
 +import com.android.axion.axionparts.ui.screens.kernel.profiles
 +import com.android.axion.axionparts.ui.screens.kernel.shownProfile
@@ -357,14 +255,13 @@ index 0000000..7940e7f
 +            val profile = state.shownProfile()
 +            tile.state =
 +                if (profile == state.defaultProfile()) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-+            tile.icon = Icon.createWithResource(this, profileIcon(profile))
-+            tile.subtitle = state.profileName(profile, resources)
++            tile.subtitle = resources.profileName(profile)
 +        }
 +        tile.updateTile()
 +    }
 +}
 diff --git a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
-index 4edd7a7..dc1b4d4 100644
+index 4edd7a7..60e9875 100644
 --- a/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 +++ b/src/com/android/axion/axionparts/ui/screens/KernelManagerScreen.kt
 @@ -16,8 +16,8 @@
@@ -378,7 +275,7 @@ index 4edd7a7..dc1b4d4 100644
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Spacer
-@@ -30,466 +30,353 @@ import androidx.compose.foundation.layout.padding
+@@ -30,466 +30,358 @@ import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.windowInsetsPadding
  import androidx.compose.foundation.rememberScrollState
  import androidx.compose.foundation.verticalScroll
@@ -397,9 +294,7 @@ index 4edd7a7..dc1b4d4 100644
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.clip
 +import androidx.compose.ui.platform.LocalContext
-+import androidx.compose.ui.graphics.vector.ImageVector
  import androidx.compose.ui.res.stringResource
-+import androidx.compose.ui.res.vectorResource
  import androidx.compose.ui.unit.dp
  import com.android.axion.axionparts.R
  import com.android.axion.axionparts.ui.components.FrequencySlider
@@ -407,9 +302,10 @@ index 4edd7a7..dc1b4d4 100644
 +import com.android.axion.axionparts.ui.screens.kernel.FrequencyDomain
 +import com.android.axion.axionparts.ui.screens.kernel.IoTunables
 +import com.android.axion.axionparts.ui.screens.kernel.KernelManagerState
++import com.android.axion.axionparts.ui.screens.kernel.ProfileMenu
 +import com.android.axion.axionparts.ui.screens.kernel.namedOptions
-+import com.android.axion.axionparts.ui.screens.kernel.namedProfiles
 +import com.android.axion.axionparts.ui.screens.kernel.profileIcon
++import com.android.axion.axionparts.ui.screens.kernel.profileName
 +import com.android.axion.axionparts.ui.screens.kernel.profiles
 +import com.android.axion.axionparts.ui.screens.kernel.rememberKernelManagerState
 +import com.android.axion.axionparts.ui.screens.kernel.shownProfile
@@ -551,13 +447,19 @@ index 4edd7a7..dc1b4d4 100644
 +        val chosen = state.shownProfile()
 +        PreferenceGroup {
 +            item {
-+                ListPreference(
++                ProfileMenu(
 +                    title = stringResource(R.string.kernel_power_profile),
-+                    options =
-+                        state.namedProfiles(state.profiles() + AxKernelManager.PROFILE_CUSTOM),
-+                    value = chosen,
-+                    onValueChange = { state.save(AxKernelManager.SETTING_PROFILE, it) },
-+                    icon = ImageVector.vectorResource(profileIcon(chosen)),
++                    profiles = state.profiles() + AxKernelManager.PROFILE_CUSTOM,
++                    chosen = chosen,
++                    onChoose = { state.save(AxKernelManager.SETTING_PROFILE, it) },
++                    // A governor without a preset, like walt, is named
++                    chosenName =
++                        state.defaultGovernor
++                            ?.takeIf { chosen == AxKernelManager.PROFILE_DEFAULT }
++                            ?.let { stringResource(R.string.kernel_value_default, it) }
++                            ?: profileName(chosen),
++                    icon = profileIcon(chosen),
++                    fullWidth = true,
 +                )
 +            }
          }
@@ -1124,10 +1026,10 @@ index 4edd7a7..dc1b4d4 100644
  }
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt
 new file mode 100644
-index 0000000..a76a9a9
+index 0000000..68e2753
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelAdvanced.kt
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,167 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1150,7 +1052,10 @@ index 0000000..a76a9a9
 +import androidx.compose.foundation.text.KeyboardOptions
 +import androidx.compose.material.icons.Icons
 +import androidx.compose.material.icons.outlined.Add
++import androidx.compose.material.icons.outlined.Delete
 +import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.OutlinedTextField
 +import androidx.compose.material3.Text
@@ -1165,11 +1070,9 @@ index 0000000..a76a9a9
 +import androidx.compose.ui.text.input.KeyboardType
 +import com.android.axion.axionparts.R
 +import com.android.axion.compose.preferences.ClickablePreference
-+import com.android.axion.compose.preferences.ListPreference
 +import com.android.axion.compose.preferences.PreferenceGroup
 +import com.android.internal.kernel.AxKernelControl
 +
-+private const val REMOVE = "remove"
 +private val NUMBER = Regex("-?[0-9]{1,18}")
 +
 +/** The numbers of the active I/O scheduler. */
@@ -1275,19 +1178,21 @@ index 0000000..a76a9a9
 +                            null
 +                        }
 +                    }
-+                ListPreference(
++                ProfileMenu(
 +                    title = app?.loadLabel(packageManager)?.toString() ?: packageName,
-+                    options =
-+                        state.namedProfiles(state.profiles()) +
-+                            (REMOVE to stringResource(R.string.kernel_app_profiles_remove)),
-+                    value = profile,
-+                    onValueChange = {
-+                        state.saveAppProfiles(
-+                            if (it == REMOVE) profiles - packageName else profiles + (packageName to it)
-+                        )
-+                    },
++                    profiles = state.profiles(),
++                    chosen = profile,
++                    onChoose = { state.saveAppProfiles(profiles + (packageName to it)) },
 +                    iconDrawable = remember(app) { app?.loadIcon(packageManager) },
-+                )
++                ) {
++                    IconButton(onClick = { state.saveAppProfiles(profiles - packageName) }) {
++                        Icon(
++                            Icons.Outlined.Delete,
++                            contentDescription = stringResource(R.string.kernel_app_profiles_remove),
++                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                        )
++                    }
++                }
 +            }
 +        }
 +    }
@@ -1487,10 +1392,10 @@ index 0000000..9fa4011
 +private const val APPLY_MS = 400L
 diff --git a/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
 new file mode 100644
-index 0000000..79b36a1
+index 0000000..7d0e5d1
 --- /dev/null
 +++ b/src/com/android/axion/axionparts/ui/screens/kernel/KernelProfiles.kt
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,188 @@
 +/*
 + * Copyright 2025-2026 AxionOS
 + *
@@ -1510,25 +1415,57 @@ index 0000000..79b36a1
 +package com.android.axion.axionparts.ui.screens.kernel
 +
 +import android.content.res.Resources
-+import androidx.annotation.DrawableRes
++import android.graphics.drawable.Drawable
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.width
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.ArrowDropDown
++import androidx.compose.material.icons.outlined.AutoAwesome
++import androidx.compose.material.icons.outlined.BatterySaver
++import androidx.compose.material.icons.outlined.Bolt
++import androidx.compose.material.icons.outlined.Check
++import androidx.compose.material.icons.outlined.SettingsSuggest
++import androidx.compose.material.icons.outlined.TrendingUp
++import androidx.compose.material.icons.outlined.Tune
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.vector.ImageVector
 +import androidx.compose.ui.platform.LocalContext
 +import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.selected
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
 +import com.android.axion.axionparts.R
++import com.android.axion.compose.preferences.BasePreference
 +import com.android.internal.kernel.AxKernelControl
 +import com.android.internal.kernel.AxKernelManager
 +
 +internal val PRESETS = listOf("performance", "schedutil", "powersave", "conservative")
 +
 +/**
-+ * The profiles every cluster can run, then the custom one. The one the device booted with is always
-+ * second, so the order is the same whichever governor (schedutil, walt, ...) a kernel starts with.
++ * The presets every cluster can run. A device whose clusters boot with another governor (walt,
++ * sched_pixel, ...) gets "Default" in front.
 + */
 +internal fun KernelManagerState.profiles(): List<String> {
-+    val shared =
-+        governors.map { it.valueLabels.toSet() }.reduceOrNull { a, b -> a intersect b }.orEmpty()
-+    val (first, others) = PRESETS.filter { it in shared }.partition { it == "performance" }
-+    return (first + defaultProfile() + others).distinct()
++    val shared = governors.map { it.valueLabels.toSet() }.reduceOrNull { a, b -> a intersect b }
++    val presets = PRESETS.filter { it in shared.orEmpty() }
++    return if (defaultGovernor in presets) presets
++    else listOf(AxKernelManager.PROFILE_DEFAULT) + presets
 +}
 +
 +/** The profile to show as chosen: the default is the preset with the same governor, if any. */
@@ -1538,34 +1475,107 @@ index 0000000..79b36a1
 +internal fun KernelManagerState.defaultProfile(): String =
 +    defaultGovernor?.takeIf { it in PRESETS } ?: AxKernelManager.PROFILE_DEFAULT
 +
-+/** The governor of the profile, marked when the device booted with it. */
-+internal fun KernelManagerState.profileName(profile: String, resources: Resources): String {
-+    fun named(governor: String) = governor.replaceFirstChar { it.uppercase() }
-+    return when (profile) {
-+        AxKernelManager.PROFILE_CUSTOM -> resources.getString(R.string.kernel_profile_custom)
-+        defaultProfile() ->
-+            defaultGovernor?.let { resources.getString(R.string.kernel_value_default, named(it)) }
-+                ?: resources.getString(R.string.kernel_profile_default)
-+        else -> named(profile)
-+    }
-+}
-+
-+@DrawableRes
-+internal fun profileIcon(profile: String): Int =
++internal fun Resources.profileName(profile: String): String =
 +    when (profile) {
-+        "performance" -> R.drawable.ic_kernel_profile_performance
-+        "schedutil" -> R.drawable.ic_kernel_profile_schedutil
-+        "powersave" -> R.drawable.ic_kernel_profile_powersave
-+        "conservative" -> R.drawable.ic_kernel_profile_conservative
-+        AxKernelManager.PROFILE_CUSTOM -> R.drawable.ic_kernel_profile_custom
-+        else -> R.drawable.ic_qs_kernel_profile
++        AxKernelManager.PROFILE_DEFAULT -> getString(R.string.kernel_profile_default)
++        AxKernelManager.PROFILE_CUSTOM -> getString(R.string.kernel_profile_custom)
++        else -> profile.replaceFirstChar { it.uppercase() }
 +    }
 +
-+/** The profiles by name, for a list to pick from. */
 +@Composable
-+internal fun KernelManagerState.namedProfiles(profiles: List<String>): List<Pair<String, String>> {
-+    val resources = LocalContext.current.resources
-+    return profiles.map { it to profileName(it, resources) }
++internal fun profileName(profile: String): String = LocalContext.current.resources.profileName(profile)
++
++@Composable
++private fun profileSummary(profile: String): String =
++    stringResource(
++        when (profile) {
++            "performance" -> R.string.kernel_profile_performance_summary
++            "schedutil" -> R.string.kernel_profile_schedutil_summary
++            "powersave" -> R.string.kernel_profile_powersave_summary
++            "conservative" -> R.string.kernel_profile_conservative_summary
++            AxKernelManager.PROFILE_CUSTOM -> R.string.kernel_profile_custom_summary
++            else -> R.string.kernel_profile_default_summary
++        }
++    )
++
++internal fun profileIcon(profile: String): ImageVector =
++    when (profile) {
++        "performance" -> Icons.Outlined.Bolt
++        "schedutil" -> Icons.Outlined.AutoAwesome
++        "powersave" -> Icons.Outlined.BatterySaver
++        "conservative" -> Icons.Outlined.TrendingUp
++        AxKernelManager.PROFILE_CUSTOM -> Icons.Outlined.Tune
++        else -> Icons.Outlined.SettingsSuggest
++    }
++
++/** A row that opens the list of profiles right below it, as wide as the row with [fullWidth]. */
++@Composable
++internal fun ProfileMenu(
++    title: String,
++    profiles: List<String>,
++    chosen: String,
++    onChoose: (String) -> Unit,
++    chosenName: String = profileName(chosen),
++    icon: ImageVector? = null,
++    iconDrawable: Drawable? = null,
++    fullWidth: Boolean = false,
++    action: @Composable () -> Unit = {},
++) {
++    var open by remember { mutableStateOf(false) }
++    BoxWithConstraints {
++        BasePreference(
++            title = title,
++            summary = chosenName,
++            icon = icon,
++            iconDrawable = iconDrawable,
++            modifier = Modifier.clickable(role = Role.DropdownList) { open = true },
++            widget = {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Icon(
++                        Icons.Outlined.ArrowDropDown,
++                        contentDescription = null,
++                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                    action()
++                }
++            },
++        )
++        DropdownMenu(
++            expanded = open,
++            onDismissRequest = { open = false },
++            modifier = if (fullWidth) Modifier.width(maxWidth) else Modifier,
++            shape = MaterialTheme.shapes.large,
++            containerColor = MaterialTheme.colorScheme.surfaceBright,
++            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
++        ) {
++            profiles.forEach { profile ->
++                DropdownMenuItem(
++                    text = {
++                        Column {
++                            Text(
++                                profileName(profile),
++                                style = MaterialTheme.typography.titleMedium,
++                            )
++                            Text(
++                                profileSummary(profile),
++                                style = MaterialTheme.typography.bodySmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            )
++                        }
++                    },
++                    leadingIcon = { Icon(profileIcon(profile), contentDescription = null) },
++                    trailingIcon = {
++                        if (profile == chosen) Icon(Icons.Outlined.Check, contentDescription = null)
++                    },
++                    modifier = Modifier.semantics { selected = profile == chosen },
++                    onClick = {
++                        open = false
++                        onChoose(profile)
++                    },
++                )
++            }
++        }
++    }
 +}
 +
 +/** A name with a mark on the value the device booted with. */
