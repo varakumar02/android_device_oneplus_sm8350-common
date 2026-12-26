@@ -32,6 +32,7 @@ apply_patch() {
 }
 
 apply_patch "packages/apps/AxDiagnostics" "../../../$PATCH_DIR/packages_apps_axdiagnostics_thermal_sanity_bound.patch" "AxDiagnostics: exclude non-temperature/sentinel thermal zones (socd/vbat/BCL/ibat, kernel THERMAL_TEMP_INVALID) from maxTemperature/hottest so a bogus reading can't trigger a false Thermal-emergency insight, and label them in the exported zone dump"
+apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_kernel_manager.patch" "Kernel Manager: use ax_kernel_manager.xml from the folder of the device, init writes the root-owned nodes for system_server, ax_zram_setup sets zram up again at boot"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_display_cutout.patch" "Display cutout: tell the apps again once the display knows the new cutout, so the status bar follows and comes back to its height; ship Hide and Render apps below cutout area"
 apply_patch "device/axion/common" "../../../$PATCH_DIR/device_axion_common_display_cutout.patch" "Display cutout: ro.support_hide_display_cutout, needed by Render apps below cutout area"
 apply_patch "frameworks/base" "../../$PATCH_DIR/frameworks_base_allow_app_downgrade.patch" "PackageInstaller/PMS: allow installing a lower versionCode over an existing app instead of failing INSTALL_FAILED_VERSION_DOWNGRADE"
