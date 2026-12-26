@@ -614,7 +614,7 @@ index 0000000000000000000000000000000000000000..a84bd9a7ba32b6ae4b118f46d6a477ac
 +    }
 +}
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
-index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf13e832076 100644
+index 6309bdaacb8e2df1b688e28a121b1f12199042c3..9046605fefe9e42834c108d6b10b3b1c3bb86991 100644
 --- a/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelConfigLoader.java
 @@ -15,7 +15,10 @@
@@ -628,7 +628,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
  import android.util.Slog;
  import android.util.Xml;
  
-@@ -36,6 +39,7 @@ import java.util.Arrays;
+@@ -36,12 +39,14 @@ import java.util.Arrays;
  import java.util.LinkedHashSet;
  import java.util.List;
  import java.util.Locale;
@@ -636,7 +636,14 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
  import java.util.Set;
  import java.util.TreeSet;
  
-@@ -50,6 +54,12 @@ final class AxKernelConfigLoader {
+ final class AxKernelConfigLoader {
+     private static final String TAG = "AxKernelConfigLoader";
+     private static final String CONFIG_NAME = "ax_kernel_manager.xml";
++    private static final String THERMAL_CONFIG_NAME = "ax_perf_thermal.xml";
+     private static final String DIR_ODM_ETC = "/odm/etc";
+     private static final String DIR_SYSTEM_ETC = "/system/etc";
+     private static final String SUBDIR_ETC = "etc";
+@@ -50,6 +55,12 @@ final class AxKernelConfigLoader {
      private static final String DIR_CPUFREQ = "/sys/devices/system/cpu/cpufreq";
      private static final String DIR_KGSL = "/sys/class/kgsl/kgsl-3d0";
      private static final String DIR_DEVFREQ = "/sys/class/devfreq";
@@ -649,7 +656,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
  
      private static final String NODE_CPUFREQ = "cpufreq";
      private static final String NODE_POLICY_PREFIX = "policy";
-@@ -88,8 +98,19 @@ final class AxKernelConfigLoader {
+@@ -88,8 +99,19 @@ final class AxKernelConfigLoader {
  
      private static final String TAG_CPU = "cpu";
      private static final String TAG_GPU = "gpu";
@@ -669,7 +676,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
      private static final String ATTR_GROUP = "group";
      private static final String ATTR_MIN_NODE = "minNode";
      private static final String ATTR_MAX_NODE = "maxNode";
-@@ -109,6 +130,9 @@ final class AxKernelConfigLoader {
+@@ -109,6 +131,9 @@ final class AxKernelConfigLoader {
      private static final String ATTR_CPU = "cpu";
  
      private static final String GROUP_GPU = "GPU";
@@ -679,7 +686,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
      private static final String GROUP_CPU_PREFIX = "CPU (";
      private static final String GROUP_CPU_SUFFIX = ")";
  
-@@ -116,10 +140,14 @@ final class AxKernelConfigLoader {
+@@ -116,10 +141,14 @@ final class AxKernelConfigLoader {
      private static final String SUFFIX_MAX_FREQ = "_max_freq";
      private static final String SUFFIX_GOVERNOR = "_governor";
      private static final String ID_POLICY_PREFIX = "policy";
@@ -695,7 +702,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
      private static final int DEFAULT_VALUE_ZERO = 0;
      private static final long MULTIPLIER_CPU_HZ = 1000L;
      private static final long MULTIPLIER_DIRECT = 1L;
-@@ -134,10 +162,26 @@ final class AxKernelConfigLoader {
+@@ -134,26 +163,195 @@ final class AxKernelConfigLoader {
      private AxKernelConfigLoader() {
      }
  
@@ -724,7 +731,12 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
                  if (hasCpuControls(controls) || hasGpuControls(controls)) {
                      break;
                  }
-@@ -149,11 +193,119 @@ final class AxKernelConfigLoader {
+             }
+         }
++        addThermalApps(profiles);
+         if (!hasCpuControls(controls)) {
+             findCpuFallback(controls, metricsConfig);
+         }
          if (!hasGpuControls(controls)) {
              findGpuFallback(controls, metricsConfig);
          }
@@ -737,6 +749,50 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
 +        }
 +        // Without a readable value there is no way back, so it is not offered
 +        controls.removeIf(control -> control.isNamed() && control.defaultValue < 0);
++    }
++
++    /** The apps of ax_perf_thermal.xml, which has lists of them but no profiles. */
++    private static void addThermalApps(AxKernelProfiles profiles) {
++        for (File config : CONFIG_FILES) {
++            File file = new File(config.getParentFile(), THERMAL_CONFIG_NAME);
++            if (!file.isFile()) continue;
++            try (FileInputStream stream = new FileInputStream(file)) {
++                readThermalApps(Xml.resolvePullParser(stream), profiles);
++            } catch (IOException | XmlPullParserException e) {
++                Slog.w(TAG, "Failed to read " + file, e);
++            }
++            return;
++        }
++    }
++
++    private static void readThermalApps(XmlPullParser parser, AxKernelProfiles profiles)
++            throws IOException, XmlPullParserException {
++        String packages = null;
++        String scene = null;
++        int level = 0;
++        int firstLevel = 0;
++        int cpuLimit = -1;
++        int event;
++        while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
++            String tag = parser.getName();
++            if (event == XmlPullParser.END_TAG && TAG_APP.equals(tag)) {
++                profiles.addApps(AxKernelProfiles.fromThermalConfig(scene, firstLevel, cpuLimit),
++                        packages);
++                packages = null;
++            }
++            if (event != XmlPullParser.START_TAG) continue;
++            if (TAG_APP.equals(tag)) {
++                packages = parser.getAttributeValue(null, ATTR_PACKAGES);
++                scene = parser.getAttributeValue(null, "scene");
++                cpuLimit = -1;
++            } else if (packages != null && "level".equals(tag)) {
++                level = AxKernelUtils.extractNumber(parser.getAttributeValue(null, ATTR_ID));
++            } else if (packages != null && cpuLimit < 0 && "action".equals(tag)
++                    && TAG_CPU.equals(parser.getAttributeValue(null, "unit"))) {
++                firstLevel = level;
++                cpuLimit = AxKernelUtils.extractNumber(parser.getAttributeValue(null, "status"));
++            }
++        }
 +    }
 +
 +    /** Only when the device swaps to zram. */
@@ -772,17 +828,17 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
 +        addNumber(steps, defaults.get(ID_SWAPPINESS));
 +        addChoice(controls, ID_SWAPPINESS, AxKernelControl.TYPE_SWAPPINESS, FILE_SWAPPINESS,
 +                names(steps), Integer.toString(swappiness));
-     }
- 
--    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
++    }
++
 +    private static void addChoice(ArrayList<KernelControlNode> controls, String id, int type,
 +            String path, String[] names, String current) {
 +        if (names.length < 2) return;
 +        controls.add(new KernelControlNode(id, GROUP_MEMORY, type, path,
 +                stringIndex(names, current), indexedValues(names.length),
 +                names, names));
-+    }
-+
+     }
+ 
+-    private static void parseConfigFile(File file, ArrayList<KernelControlNode> controls, AxKernelMetricsReader.Config metricsConfig) {
 +    private static void addNumber(TreeSet<Integer> values, String number) {
 +        int value = AxKernelUtils.extractNumber(number);
 +        if (value >= 0) values.add(value);
@@ -846,7 +902,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
          } catch (IOException | XmlPullParserException e) {
              Slog.w(TAG, "Failed to read " + file, e);
          }
-@@ -175,7 +327,8 @@ final class AxKernelConfigLoader {
+@@ -175,7 +373,8 @@ final class AxKernelConfigLoader {
          return false;
      }
  
@@ -856,14 +912,14 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
              throws IOException, XmlPullParserException {
          int event;
          while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
-@@ -183,9 +336,72 @@ final class AxKernelConfigLoader {
+@@ -183,7 +382,70 @@ final class AxKernelConfigLoader {
              String tag = parser.getName();
              if (TAG_CPU.equals(tag)) parseCpu(parser, controls, metricsConfig);
              if (TAG_GPU.equals(tag)) parseGpu(parser, controls, metricsConfig);
 +            readOptions(tag, parser, options);
-         }
-     }
- 
++        }
++    }
++
 +    /**
 +     * <pre>
 +     * &lt;profile default="schedutil" />
@@ -918,18 +974,16 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
 +                break;
 +            default:
 +                return;
-+        }
+         }
 +        if ("false".equals(parser.getAttributeValue(null, ATTR_ENABLED))) options.hidden.add(tag);
 +    }
 +
 +    private static void putDefault(Options options, String id, String value) {
 +        if (!TextUtils.isEmpty(value)) options.defaults.put(id, value.trim());
-+    }
-+
+     }
+ 
      private static String resolveCpuId(String id, String name, String node, int index) {
-         if (!TextUtils.isEmpty(id)) {
-             return id;
-@@ -225,8 +441,9 @@ final class AxKernelConfigLoader {
+@@ -225,8 +487,9 @@ final class AxKernelConfigLoader {
  
          int[] freqs = AxKernelUtils.readSysfsIntList(availPath);
          if (freqs.length > 0 && canUse(minPath) && canUse(maxPath)) {
@@ -941,7 +995,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
              String[] labels = AxKernelUtils.formatFrequencyLabels(freqs);
              String[] writeValues = AxKernelUtils.toStringValues(freqs);
              controls.add(new KernelControlNode(minId, group, AxKernelControl.TYPE_CPU_MIN_FREQ, minPath, defMin, freqs, labels, writeValues));
-@@ -235,7 +452,7 @@ final class AxKernelConfigLoader {
+@@ -235,7 +498,7 @@ final class AxKernelConfigLoader {
  
          String[] govs = AxKernelUtils.readSysfsTokens(govAvail);
          if (govs.length > 0 && canUse(govPath)) {
@@ -950,7 +1004,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
              int[] indices = indexedValues(govs.length);
              controls.add(new KernelControlNode(govId, group, AxKernelControl.TYPE_CPU_GOVERNOR, govPath, defGov, indices, govs, govs));
          }
-@@ -262,8 +479,8 @@ final class AxKernelConfigLoader {
+@@ -262,8 +525,8 @@ final class AxKernelConfigLoader {
          long multiplier = parseMultiplier(parser);
          int[] freqs = resolveGpuFrequencies(parser, baseNode);
          if (freqs.length > 0 && canUse(minPath) && canUse(maxPath)) {
@@ -961,7 +1015,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
              int[] availableKhz = AxKernelUtils.toKhzList(freqs, multiplier);
              String[] writeValues = AxKernelUtils.toStringValues(freqs);
              String[] labels = AxKernelUtils.formatFrequencyLabels(availableKhz);
-@@ -402,8 +619,8 @@ final class AxKernelConfigLoader {
+@@ -402,8 +665,8 @@ final class AxKernelConfigLoader {
          if (freqs.length == 0) return;
          String minPath = new File(policyDir, NODE_SCALING_MIN_FREQ).getAbsolutePath();
          String maxPath = new File(policyDir, NODE_SCALING_MAX_FREQ).getAbsolutePath();
@@ -972,7 +1026,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
          String[] labels = AxKernelUtils.formatFrequencyLabels(freqs);
          String[] writeValues = AxKernelUtils.toStringValues(freqs);
          controls.add(new KernelControlNode(ID_POLICY_PREFIX + policyIndex + SUFFIX_MIN_FREQ, group, AxKernelControl.TYPE_CPU_MIN_FREQ, minPath, defMin, freqs, labels, writeValues));
-@@ -415,7 +632,7 @@ final class AxKernelConfigLoader {
+@@ -415,7 +678,7 @@ final class AxKernelConfigLoader {
          String[] governors = AxKernelUtils.readSysfsTokens(availGovFile.getAbsolutePath());
          if (governors.length == 0) return;
          String govPath = new File(policyDir, NODE_SCALING_GOVERNOR).getAbsolutePath();
@@ -981,7 +1035,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
          int[] indices = indexedValues(governors.length);
          controls.add(new KernelControlNode(ID_POLICY_PREFIX + policyIndex + SUFFIX_GOVERNOR, group, AxKernelControl.TYPE_CPU_GOVERNOR, govPath, defGov, indices, governors, governors));
      }
-@@ -434,8 +651,8 @@ final class AxKernelConfigLoader {
+@@ -434,8 +697,8 @@ final class AxKernelConfigLoader {
  
      private static void addGpuControlsIfPresent(File minFreq, File maxFreq, int[] freqs, List<KernelControlNode> controls, long multiplier) {
          if (freqs.length == 0 || !minFreq.isFile() || !maxFreq.isFile()) return;
@@ -992,7 +1046,7 @@ index 6309bdaacb8e2df1b688e28a121b1f12199042c3..6014fbaecbe30cc9b88a7eb89d34cdf1
          int[] availableKhz = AxKernelUtils.toKhzList(freqs, multiplier);
          String[] writeValues = AxKernelUtils.toStringValues(freqs);
          String[] labels = AxKernelUtils.formatFrequencyLabels(availableKhz);
-@@ -519,13 +736,14 @@ final class AxKernelConfigLoader {
+@@ -519,13 +782,14 @@ final class AxKernelConfigLoader {
          return values;
      }
  
@@ -1684,10 +1738,10 @@ index 69c8a811f5317a30681101e634b2a2593f97fcd5..d7a5dcd489b701e1c18b9c28f5b84c8e
      }
 diff --git a/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java b/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..f14415b5e65b291c2420e5cc3d0a10fec66f0dcd
+index 0000000000000000000000000000000000000000..608c4e53a1850621ec81ee1e419821da20a49eda
 --- /dev/null
 +++ b/ax_km_server/src/com/android/server/kernel/AxKernelProfiles.java
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,157 @@
 +/*
 + * Copyright (C) 2026 AxionOS
 + *
@@ -1790,6 +1844,16 @@ index 0000000000000000000000000000000000000000..f14415b5e65b291c2420e5cc3d0a10fe
 +        apps.forEach((name, profile) -> out.append(out.length() > 0 ? ";" : "")
 +                .append(name).append('=').append(profile));
 +        return out.toString();
++    }
++
++    /**
++     * What an app of ax_perf_thermal.xml gets. That file limits the CPU step by step while the
++     * device warms up: no limit at the first step means the app needs speed, and a limit at one of
++     * the first steps, while it is still cool, means it should save power. Null for the others.
++     */
++    static String fromThermalConfig(String scene, int firstLevel, int cpuLimit) {
++        if ("game".equals(scene) || cpuLimit == 0) return AxKernelManager.PROFILE_PERFORMANCE;
++        return cpuLimit > 0 && firstLevel <= 4 ? AxKernelManager.PROFILE_POWER_SAVER : null;
 +    }
 +
 +    /**
