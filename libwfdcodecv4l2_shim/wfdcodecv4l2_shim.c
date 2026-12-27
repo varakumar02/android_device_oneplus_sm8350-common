@@ -34,6 +34,11 @@ static const struct {
         {0x99202a, 0x992034, 1}, /* priority: 0 is realtime -> 1 is realtime */
 };
 
+/* H.264 has no QP range of its own, the HEVC one takes I, P and B packed. */
+static __s32 pack_qp(__s32 qp) {
+    return (qp & 0xff) * 0x010101;
+}
+
 static int set_ctrl(int fd, __u32 id, __s32 value) {
     struct v4l2_control c = {.id = id, .value = value};
     return ioctl(fd, VIDIOC_S_CTRL, &c);
@@ -76,6 +81,10 @@ int wfdio(int fd, unsigned int req, void* arg) {
         }
         case VIDIOC_S_CTRL: {
             struct v4l2_control* c = arg;
+            if (c->id == V4L2_CID_MPEG_VIDEO_H264_MIN_QP)
+                return set_ctrl(fd, V4L2_CID_MPEG_VIDEO_HEVC_MIN_QP, pack_qp(c->value));
+            if (c->id == V4L2_CID_MPEG_VIDEO_H264_MAX_QP)
+                return set_ctrl(fd, V4L2_CID_MPEG_VIDEO_HEVC_MAX_QP, pack_qp(c->value));
             for (size_t i = 0; i < sizeof(kCtrls) / sizeof(kCtrls[0]); i++)
                 if (c->id == kCtrls[i].from)
                     return set_ctrl(fd, kCtrls[i].to, kCtrls[i].invert ? !c->value : c->value);
