@@ -79,6 +79,10 @@ blob_fixups: blob_fixups_user_type = {
     'vendor/lib64/libqcodec2_v4l2codec.so': blob_fixup()
         .sig_replace('C8 02 08 EB E3 8C 00 54', 'C8 02 08 EB 1F 20 03 D5')
         .sig_replace('C9 02 0A EB 43 86 00 54', 'C9 02 0A EB 1F 20 03 D5'),
+    'vendor/lib64/libwfdcodecv4l2_proprietary.so': blob_fixup()
+        .binary_regex_replace(b'\x00ioctl\x00', b'\x00wfdio\x00')
+        .clear_symbol_version('wfdio')
+        .add_needed('libwfdcodecv4l2_shim.so'),
 }  # fmt: skip
 
 module = ExtractUtilsModule(
