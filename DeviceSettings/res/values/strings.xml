@@ -90,10 +90,10 @@
     <!-- Camera -->
     <string name="camera_title">Camera</string>
     <string name="camera_extension_support_title">Camera extension support</string>
-    <string name="camera_extension_support_summary">Switches the main camera to camera 4 (all rear lenses) in picked apps, for smooth zoom and 0.5x</string>
+    <string name="camera_extension_support_summary">Switches the main camera to the combined rear camera (all lenses) in picked apps, for smooth zoom and 0.5x</string>
     <string name="camera_apps_title">Apps</string>
-    <string name="camera_apps_summary">Choose which apps use camera 4 as the main camera</string>
-    <string name="camera_apps_hint">Picked apps use camera 4 (all rear lenses) as their main camera. Turn an app off if its camera misbehaves.</string>
+    <string name="camera_apps_summary">Choose which apps use the combined rear camera as the main camera</string>
+    <string name="camera_apps_hint">Picked apps use the combined rear camera (all lenses) as their main camera. Turn an app off if its camera misbehaves.</string>
 
     <!-- Touchpanel -->
     <string name="touchpanel_title">Touchpanel</string>

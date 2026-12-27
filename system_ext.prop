@@ -50,4 +50,3 @@ ro.oem_unlock_supported=1
 # Camera: apps that get the logical multi-camera (ultra-wide + main + mono) as camera 0
 # until an app is picked or unpicked in OnePlus Settings > Camera
 ro.camera.logical_remap.packages=com.snapchat.android
-ro.camera.logical_remap.id=4
