@@ -7,5 +7,9 @@ cc_library_shared {
     name: "libwfdcodecv4l2_shim",
     vendor: true,
     compile_multilib: "64",
-    srcs: ["wfdcodecv4l2_shim.c"],
+    srcs: [
+        "wfdcodecv4l2_shim.c",
+        "wfdpcm_shim.c",
+    ],
+    shared_libs: ["libtinyalsa"],
 }

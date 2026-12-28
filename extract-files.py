@@ -83,6 +83,11 @@ blob_fixups: blob_fixups_user_type = {
         .binary_regex_replace(b'\x00ioctl\x00', b'\x00wfdio\x00')
         .clear_symbol_version('wfdio')
         .add_needed('libwfdcodecv4l2_shim.so'),
+    'vendor/lib64/libwfdmmsrc_proprietary.so': blob_fixup()
+        .sig_replace('C9 76 00 94 F4 03 00 AA D7 7E 00 94', 'C9 76 00 94 F4 03 00 AA D1 7E 00 94')
+        .binary_regex_replace(b'\x00pcm_open\x00', b'\x00wfd_open\x00')
+        .clear_symbol_version('wfd_open')
+        .add_needed('libwfdcodecv4l2_shim.so'),
 }  # fmt: skip
 
 module = ExtractUtilsModule(
