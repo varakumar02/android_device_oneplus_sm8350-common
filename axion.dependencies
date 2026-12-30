@@ -2,12 +2,12 @@
   {
     "repository": "varakumar02/Levion_upstream_sm8350",
     "target_path": "kernel/oneplus/sm8350",
-    "branch": "ksun"
+    "branch": "7.3ksun"
   },
   {
     "repository": "varakumar02/android_hardware_oplus",
     "target_path": "hardware/oplus",
-    "branch": "6.12"
+    "branch": "aox-up"
   },
   {
     "repository": "LineageOS/android_hardware_pixelworks_interfaces",
